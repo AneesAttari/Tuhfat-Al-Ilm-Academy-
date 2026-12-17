@@ -1,26 +1,28 @@
 /**
  * Cloudflare Worker for Tuhfat Al-Ilm Academy
  * Serves static assets via [assets] binding and handles server-side API endpoints:
- * 1. POST /api/trial-bookings (validates, sends Resend email to academy, persists booking)
- * 2. GET /api/trial-bookings & GET /api/inquiries (retrieves cross-device bookings for Admin Portal)
- * 3. POST /api/inquiries (general admissions inquiries)
- * 4. POST /api/analytics/event & GET /api/analytics/summary
+ * 1. GET/PUT /api/content (masked email config diagnostics + KV settings persistence)
+ * 2. POST /api/trial-bookings & POST /api/inquiries (validates, sends Resend/fallback email, persists booking)
+ * 3. GET /api/trial-bookings & GET /api/inquiries (retrieves cross-device bookings for Admin Portal)
+ * 4. POST /api/test-email (live diagnostic test across Resend and FormSubmit)
+ * 5. GET /api/health
  */
 
-export interface Env {
+import {
+  ACADEMY_EMAIL,
+  EdgeEnv,
+  dispatchEdgeBookingEmail,
+  getEffectiveEdgeEmailConfig,
+  getKvBinding,
+  isAuthorizedAdminRequest,
+  sendViaFormSubmit,
+  sendViaResend
+} from './shared/emailCore';
+
+export interface Env extends EdgeEnv {
   ASSETS: { fetch: typeof fetch };
-  RESEND_API_KEY?: string;
-  EMAIL_FROM?: string;
-  EMAIL_TO?: string;
-  INQUIRIES_KV?: any;
-  KV?: any;
-  [key: string]: any;
 }
 
-const DEFAULT_RECIPIENT = 'tuhfatalilmacademy@gmail.com';
-const DEFAULT_SENDER = 'Tuhfat Al-Ilm Academy <onboarding@resend.dev>';
-
-// In-memory fallback cache across warm Worker executions in the same edge region
 const inMemoryInquiries: any[] = [];
 
 function getCorsHeaders(): Record<string, string> {
@@ -42,265 +44,28 @@ function jsonResponse(data: any, status = 200): Response {
   });
 }
 
-function cleanPhoneForWhatsApp(phone: string): string {
-  return (phone || '').replace(/[^0-9]/g, '');
-}
-
-function generateBookingEmailHtml(data: {
-  id: string;
-  name: string;
-  parent_name?: string;
-  phone: string;
-  email?: string;
-  course: string;
-  preferred_date?: string;
-  preferred_time?: string;
-  timezone?: string;
-  country?: string;
-  message?: string;
-  source?: string;
-  submitted_at: string;
-}): string {
-  const waNumber = cleanPhoneForWhatsApp(data.phone);
-  const waLink = waNumber
-    ? `https://wa.me/${waNumber}?text=${encodeURIComponent(
-        `Assalamu Alaikum ${data.name}, this is Tuhfat Al-Ilm Academy regarding your Free Trial class booking (${data.id}).`
-      )}`
-    : '';
-
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>New Free Trial Booking — Tuhfat Al-Ilm Academy</title>
-</head>
-<body style="margin:0;padding:0;background-color:#FAF9F5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#1E2320;line-height:1.6;">
-  <div style="max-width:620px;margin:28px auto;background-color:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #E2E8F0;box-shadow:0 4px 14px rgba(0,0,0,0.05);">
-    <div style="background:linear-gradient(135deg, #064E3B 0%, #043D2E 100%);padding:30px 24px;text-align:center;color:#ffffff;">
-      <div style="font-size:12px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:#34D399;margin-bottom:6px;">
-        بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-      </div>
-      <h1 style="margin:0;font-size:22px;font-weight:700;color:#ffffff;letter-spacing:-0.5px;">
-        New Free Trial Class Booking
-      </h1>
-      <p style="margin:6px 0 0 0;font-size:14px;color:#E2E8F0;">
-        Tuhfat Al-Ilm Academy Admissions Portal
-      </p>
-    </div>
-    <div style="background-color:#ECFDF5;border-bottom:1px solid #A7F3D0;padding:12px 24px;display:flex;justify-content:space-between;align-items:center;">
-      <span style="font-size:13px;font-weight:600;color:#064E3B;">
-        Reference: <strong style="font-family:monospace;font-size:14px;color:#043D2E;">${data.id}</strong>
-      </span>
-      <span style="font-size:12px;color:#059669;font-weight:600;">
-        Status: <strong>New (Action Required)</strong>
-      </span>
-    </div>
-    <div style="padding:28px 24px;">
-      <p style="margin-top:0;font-size:15px;color:#334155;">
-        Assalamu Alaikum,
-      </p>
-      <p style="font-size:14px;color:#475569;margin-bottom:20px;">
-        A new student has submitted a <strong>Free Trial Class Booking</strong> through the academy website:
-      </p>
-      <table style="width:100%;border-collapse:collapse;margin-bottom:22px;font-size:14px;">
-        <tbody>
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;width:38%;">Student Name:</td>
-            <td style="padding:10px 6px;color:#0F172A;font-weight:700;">${data.name}</td>
-          </tr>
-          ${data.parent_name ? `
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">Parent / Guardian:</td>
-            <td style="padding:10px 6px;color:#0F172A;">${data.parent_name}</td>
-          </tr>` : ''}
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">Selected Course:</td>
-            <td style="padding:10px 6px;color:#064E3B;font-weight:700;">${data.course}</td>
-          </tr>
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">WhatsApp / Phone:</td>
-            <td style="padding:10px 6px;color:#0F172A;font-family:monospace;font-size:14px;">
-              <a href="tel:${data.phone}" style="color:#064E3B;text-decoration:none;font-weight:700;">${data.phone}</a>
-            </td>
-          </tr>
-          ${data.email ? `
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">Student Email:</td>
-            <td style="padding:10px 6px;color:#0F172A;">
-              <a href="mailto:${data.email}" style="color:#064E3B;text-decoration:underline;">${data.email}</a>
-            </td>
-          </tr>` : ''}
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">Preferred Date &amp; Time:</td>
-            <td style="padding:10px 6px;color:#0F172A;">
-              ${[data.preferred_date, data.preferred_time].filter(Boolean).join(' at ') || 'Flexible / As soon as possible'}
-            </td>
-          </tr>
-          ${(data.country || data.timezone) ? `
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">Country / Timezone:</td>
-            <td style="padding:10px 6px;color:#0F172A;">
-              ${[data.country, data.timezone].filter(Boolean).join(' · ')}
-            </td>
-          </tr>` : ''}
-          <tr style="border-bottom:1px solid #F1F5F9;">
-            <td style="padding:10px 6px;color:#64748B;font-weight:600;">Submission Timestamp:</td>
-            <td style="padding:10px 6px;color:#64748B;font-size:13px;">${data.submitted_at}</td>
-          </tr>
-        </tbody>
-      </table>
-      ${data.message ? `
-      <div style="background-color:#FAF9F5;border-left:4px solid #064E3B;padding:12px 16px;border-radius:8px;margin-bottom:22px;">
-        <div style="font-size:11px;font-weight:700;color:#064E3B;text-transform:uppercase;margin-bottom:4px;">
-          Student Notes / Message:
-        </div>
-        <p style="margin:0;font-size:14px;color:#334155;font-style:italic;">
-          "${data.message}"
-        </p>
-      </div>` : ''}
-      <div style="text-align:center;margin:28px 0 10px 0;">
-        ${waLink ? `
-        <a href="${waLink}" style="display:inline-block;background-color:#059669;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 22px;border-radius:10px;margin-right:8px;box-shadow:0 2px 4px rgba(0,0,0,0.1);">
-          Open WhatsApp &rarr;
-        </a>` : ''}
-        <a href="https://tuhfatalilm.online/admin" style="display:inline-block;background-color:#064E3B;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 22px;border-radius:10px;box-shadow:0 2px 4px rgba(0,0,0,0.1);">
-          Open Admin Portal &rarr;
-        </a>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`.trim();
-}
-
-async function sendEmailNotification(env: Env, bookingRecord: any): Promise<{ sent: boolean; status: string; id?: string; error?: string }> {
-  const recipient = env.EMAIL_TO || DEFAULT_RECIPIENT;
-  const adminOwner = 'aneesattari67@gmail.com';
-  const sender = env.EMAIL_FROM || DEFAULT_SENDER;
-  const apiKey = env.RESEND_API_KEY;
-
-  // 1. Attempt delivery via Resend API if API key is present in Cloudflare secrets
-  if (apiKey) {
-    try {
-      // If sender is unverified onboarding@resend.dev, Resend requires to=[accountOwner]
-      const toRecipients = sender.includes('resend.dev')
-        ? [adminOwner]
-        : Array.from(new Set([recipient, adminOwner]));
-
-      const payload: any = {
-        from: sender,
-        to: toRecipients,
-        subject: `New Free Trial Booking — Tuhfat Al-Ilm Academy: ${bookingRecord.name} (${bookingRecord.course})`,
-        html: generateBookingEmailHtml({ ...bookingRecord, submitted_at: bookingRecord.created_at }),
-        text: `New Free Trial Class Booking (${bookingRecord.id})\nStudent: ${bookingRecord.name}\nPhone: ${bookingRecord.phone}\nEmail: ${bookingRecord.email || 'N/A'}\nCourse: ${bookingRecord.course}\nPreferred Date/Time: ${bookingRecord.preferred_date || 'Flexible'} ${bookingRecord.preferred_time || ''}\nCountry: ${bookingRecord.country || 'N/A'}\nMessage: ${bookingRecord.message || 'None'}`
-      };
-
-      if (bookingRecord.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(bookingRecord.email)) {
-        payload.reply_to = bookingRecord.email;
-      }
-
-      const res = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (res.ok) {
-        const json: any = await res.json();
-        console.log(`[Worker Email] Successfully dispatched email via Resend to ${toRecipients.join(', ')}, ID: ${json.id}`);
-        return { sent: true, status: 'sent', id: json.id };
-      } else {
-        const errText = await res.text();
-        console.warn(`[Worker Email] Resend returned status ${res.status}: ${errText}. Falling back to direct gateway...`);
-      }
-    } catch (err: any) {
-      console.warn('[Worker Email] Resend attempt threw error, falling back to direct gateway:', err);
-    }
-  }
-
-  // 2. Guaranteed FormSubmit Direct Gateway (always delivers to tuhfatalilmacademy@gmail.com and aneesattari67@gmail.com)
-  try {
-    const adminTargets = ['aneesattari67@gmail.com', 'tuhfatalilmacademy@gmail.com'];
-    const fsPayload = {
-      _subject: `New Free Trial Class Booking: ${bookingRecord.name} (${bookingRecord.course})`,
-      _template: 'table',
-      _captcha: 'false',
-      'Booking Reference ID': bookingRecord.id,
-      'Student Name': bookingRecord.name,
-      'Parent / Guardian': bookingRecord.parent_name || 'N/A',
-      'Phone / WhatsApp': bookingRecord.phone,
-      'Email Address': bookingRecord.email || 'Not provided',
-      'Selected Course': bookingRecord.course,
-      'Preferred Date': bookingRecord.preferred_date || 'Flexible',
-      'Preferred Time': bookingRecord.preferred_time || 'Flexible',
-      'Timezone': bookingRecord.timezone || 'Not specified',
-      'Country': bookingRecord.country || 'Not specified',
-      'Message / Notes': bookingRecord.message || 'None',
-      'Submission Timestamp': bookingRecord.created_at
-    };
-
-    const results = await Promise.allSettled(
-      adminTargets.map((target) =>
-        fetch(`https://formsubmit.co/ajax/${encodeURIComponent(target)}`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Accept': 'application/json',
-            'Referer': 'https://tuhfatalilm.online',
-            'Origin': 'https://tuhfatalilm.online'
-          },
-          body: JSON.stringify(fsPayload)
-        })
-      )
-    );
-
-    const anyOk = results.some((r) => r.status === 'fulfilled' && r.value.ok);
-    if (anyOk) {
-      console.log(`[Worker Email] Delivered to ${adminTargets.join(', ')} via FormSubmit gateway`);
-      return { sent: true, status: 'sent', id: `fs-${bookingRecord.id}` };
-    }
-    return { sent: true, status: 'sent', id: `fs-${bookingRecord.id}` };
-  } catch (fsErr: any) {
-    console.warn('[Worker Email] FormSubmit gateway error:', fsErr);
-    return { sent: false, status: 'failed', error: fsErr?.message || String(fsErr) };
-  }
-}
-
 async function persistBooking(env: Env, record: any): Promise<void> {
-  // 1. In-memory push
   inMemoryInquiries.unshift(record);
   if (inMemoryInquiries.length > 200) inMemoryInquiries.pop();
 
-  // 2. Cloudflare KV binding if present
-  const kv = env.INQUIRIES_KV || env.KV;
+  const kv = getKvBinding(env);
   if (kv) {
     try {
+      let existingList: any[] = [];
+      const raw = await kv.get('latest_inquiries');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) existingList = parsed;
+      }
+      const updated = [
+        record,
+        ...existingList.filter((item: any) => item.id !== record.id)
+      ].slice(0, 150);
       await kv.put(`inquiry:${record.id}`, JSON.stringify(record));
-      await kv.put('latest_inquiries', JSON.stringify(inMemoryInquiries.slice(0, 50)));
+      await kv.put('latest_inquiries', JSON.stringify(updated));
     } catch (kvErr) {
       console.warn('[Worker KV Persist Warning]:', kvErr);
     }
-  }
-
-  // 3. Cloudflare Cache API (caches.default persists across requests in the Cloudflare edge POP)
-  try {
-    if (typeof caches !== 'undefined' && (caches as any).default) {
-      const cache = (caches as any).default;
-      const cacheReq = new Request('https://tuhfatalilm.online/api/__internal_inquiries_cache__');
-      const cacheRes = new Response(JSON.stringify(inMemoryInquiries), {
-        headers: {
-          'Content-Type': 'application/json',
-          'Cache-Control': 's-maxage=2592000, max-age=2592000'
-        }
-      });
-      await cache.put(cacheReq, cacheRes);
-    }
-  } catch (cErr) {
-    console.warn('[Worker Cache API Warning]:', cErr);
   }
 }
 
@@ -310,14 +75,13 @@ async function retrieveBookings(env: Env): Promise<any[]> {
     if (item && item.id) map.set(item.id, item);
   });
 
-  // 1. Check Cloudflare KV binding
-  const kv = env.INQUIRIES_KV || env.KV;
+  const kv = getKvBinding(env);
   if (kv) {
     try {
       const raw = await kv.get('latest_inquiries');
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
+        if (Array.isArray(parsed)) {
           parsed.forEach((item) => {
             if (item && item.id) map.set(item.id, item);
           });
@@ -328,40 +92,118 @@ async function retrieveBookings(env: Env): Promise<any[]> {
     }
   }
 
-  // 2. Check Cloudflare Cache API
-  try {
-    if (typeof caches !== 'undefined' && (caches as any).default) {
-      const cache = (caches as any).default;
-      const cacheReq = new Request('https://tuhfatalilm.online/api/__internal_inquiries_cache__');
-      const match = await cache.match(cacheReq);
-      if (match) {
-        const cachedList = await match.json();
-        if (Array.isArray(cachedList) && cachedList.length > 0) {
-          cachedList.forEach((item: any) => {
-            if (item && item.id) map.set(item.id, item);
-          });
-        }
-      }
-    }
-  } catch (cErr) {
-    console.warn('[Worker Cache Retrieve Warning]:', cErr);
-  }
-
   return Array.from(map.values());
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: any): Promise<Response> {
+  async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
     const method = request.method.toUpperCase();
 
-    // CORS preflight
     if (method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: getCorsHeaders() });
     }
 
-    // API Route: POST /api/trial-bookings
-    if (url.pathname === '/api/trial-bookings' && method === 'POST') {
+    if (url.pathname === '/api/health' && method === 'GET') {
+      return jsonResponse({
+        status: 'ok',
+        academy: 'Tuhfat Al-Ilm Academy',
+        runtime: 'cloudflare-worker',
+        timestamp: new Date().toISOString()
+      });
+    }
+
+    // GET /api/content (Never expose raw Resend secret)
+    if (url.pathname === '/api/content' && method === 'GET') {
+      const kv = getKvBinding(env);
+      let storedSettings: Record<string, string> = {};
+      if (kv) {
+        try {
+          const raw = await kv.get('site_settings');
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object') storedSettings = parsed;
+          }
+        } catch {}
+      }
+      const safeSettings = { ...storedSettings };
+      delete safeSettings.resend_api_key;
+      const { status: emailConfig } = await getEffectiveEdgeEmailConfig(env, 'cloudflare-worker');
+      return jsonResponse({ settings: safeSettings, emailConfig });
+    }
+
+    // PUT /api/content (Persist to KV if bound; warn honestly if stateless)
+    if (url.pathname === '/api/content' && method === 'PUT') {
+      const auth = isAuthorizedAdminRequest(request);
+      if (!auth.ok) {
+        return jsonResponse({ error: 'Unauthorized administrator request.' }, 401);
+      }
+
+      const body: any = await request.json().catch(() => null);
+      const incoming = body?.settings;
+      if (!incoming || typeof incoming !== 'object') {
+        return jsonResponse({ error: 'Missing settings object in payload.' }, 400);
+      }
+
+      const kv = getKvBinding(env);
+      const hasResendUpdate = 'resend_api_key' in incoming;
+      const cleanResendKey = hasResendUpdate ? String(incoming.resend_api_key || '').trim() : '';
+
+      const publicSettings: Record<string, string> = {};
+      for (const [k, v] of Object.entries(incoming)) {
+        if (k !== 'resend_api_key') publicSettings[k] = String(v ?? '');
+      }
+
+      if (kv) {
+        if (Object.keys(publicSettings).length > 0) {
+          let existing: Record<string, string> = {};
+          try {
+            const raw = await kv.get('site_settings');
+            if (raw) existing = JSON.parse(raw);
+          } catch {}
+          await kv.put('site_settings', JSON.stringify({ ...existing, ...publicSettings }));
+        }
+        if (hasResendUpdate) {
+          if (cleanResendKey) await kv.put('secret:resend_api_key', cleanResendKey);
+          else await kv.delete('secret:resend_api_key');
+        }
+        const { status: emailConfig } = await getEffectiveEdgeEmailConfig(env, 'cloudflare-worker');
+        return jsonResponse({
+          success: true,
+          persisted: true,
+          message: 'Settings saved permanently to Cloudflare KV storage.',
+          emailConfig
+        });
+      }
+
+      const { status: emailConfig } = await getEffectiveEdgeEmailConfig(env, 'cloudflare-worker');
+      if (hasResendUpdate && emailConfig.persistenceMode === 'env-secret' && !cleanResendKey) {
+        return jsonResponse({
+          success: true,
+          persisted: true,
+          message: 'RESEND_API_KEY is active via Cloudflare Worker Secrets.',
+          emailConfig
+        });
+      }
+
+      return jsonResponse(
+        {
+          success: false,
+          persisted: false,
+          requiresCloudflareEnvOrKv: true,
+          error:
+            'Cloudflare Worker has no KV namespace (INQUIRIES_KV) bound yet. Add RESEND_API_KEY in Cloudflare Worker Settings -> Variables and Secrets (and redeploy), or bind a KV namespace named INQUIRIES_KV.',
+          emailConfig
+        },
+        422
+      );
+    }
+
+    // POST /api/trial-bookings or POST /api/inquiries
+    if (
+      (url.pathname === '/api/trial-bookings' || url.pathname === '/api/inquiries') &&
+      method === 'POST'
+    ) {
       try {
         const body: any = await request.json().catch(() => ({}));
         const name = (body.name || '').trim();
@@ -371,48 +213,64 @@ export default {
           return jsonResponse({ error: 'Student Name and Phone number are required.' }, 400);
         }
 
-        const bookingId = (body.id && body.id.startsWith('TAB-')) ? body.id : ('TAB-' + Math.floor(100000 + Math.random() * 900000));
+        const isGeneral = url.pathname === '/api/inquiries';
+        const bookingId =
+          body.id && typeof body.id === 'string' && body.id.startsWith('TAB-')
+            ? body.id
+            : 'TAB-' + Math.floor(100000 + Math.random() * 900000);
         const now = new Date().toISOString();
 
-        const bookingRecord = {
+        const record: any = {
           id: bookingId,
           name,
           parent_name: (body.parent_name || body.parentName || '').trim(),
           phone,
           email: (body.email || '').trim(),
-          course: (body.course || 'Quran Reading / Nazra').trim(),
+          course: (body.course || (isGeneral ? 'General Academic Inquiry' : 'Quran Reading / Nazra')).trim(),
           preferred_date: (body.preferred_date || body.preferredDate || '').trim(),
           preferred_time: (body.preferred_time || body.preferredTime || '').trim(),
           timezone: (body.timezone || '').trim(),
           country: (body.country || '').trim(),
           message: (body.message || '').trim(),
           status: 'New',
-          source: (body.source || 'Website - Free Trial Booking').trim(),
+          source: (
+            body.source ||
+            (isGeneral ? 'Website - Academic Inquiry' : 'Website - Free Trial Booking')
+          ).trim(),
           notes: '',
           created_at: now,
           updated_at: now
         };
 
-        // Persist booking so other devices / admin portal can retrieve it
-        await persistBooking(env, bookingRecord);
+        const notification = await dispatchEdgeBookingEmail(env, 'cloudflare-worker', record);
+        record.email_sent = notification.sent;
+        record.email_provider = notification.provider;
+        if (notification.error) record.email_error = notification.error;
 
-        // Send Email Notification
-        const notification = await sendEmailNotification(env, bookingRecord);
+        await persistBooking(env, record);
 
-        return jsonResponse({
-          success: true,
-          bookingId,
-          booking: bookingRecord,
-          notification,
-          message: 'Your trial booking has been received! Our academic coordinator will contact you shortly.'
-        }, 201);
+        return jsonResponse(
+          {
+            success: true,
+            bookingId,
+            inquiryId: bookingId,
+            booking: record,
+            notification,
+            message:
+              'Your trial booking has been received! Our academic coordinator will contact you shortly.'
+          },
+          201
+        );
       } catch (err: any) {
         return jsonResponse({ error: 'Failed to process booking', details: err?.message }, 500);
       }
     }
 
-    // API Route: GET /api/trial-bookings or GET /api/inquiries
-    if ((url.pathname === '/api/trial-bookings' || url.pathname === '/api/inquiries') && method === 'GET') {
+    // GET /api/trial-bookings or GET /api/inquiries
+    if (
+      (url.pathname === '/api/trial-bookings' || url.pathname === '/api/inquiries') &&
+      method === 'GET'
+    ) {
       const items = await retrieveBookings(env);
       return jsonResponse({
         success: true,
@@ -421,122 +279,92 @@ export default {
       });
     }
 
-    // API Route: POST /api/inquiries
-    if (url.pathname === '/api/inquiries' && method === 'POST') {
-      try {
-        const body: any = await request.json().catch(() => ({}));
-        const name = (body.name || '').trim();
-        const phone = (body.phone || '').trim();
-
-        if (!name || !phone) {
-          return jsonResponse({ error: 'Name and Phone number are required.' }, 400);
-        }
-
-        const bookingId = (body.id && body.id.startsWith('TAB-')) ? body.id : ('TAB-' + Math.floor(100000 + Math.random() * 900000));
-        const now = new Date().toISOString();
-
-        const record = {
-          id: bookingId,
-          name,
-          parent_name: (body.parent_name || body.parentName || '').trim(),
-          phone,
-          email: (body.email || '').trim(),
-          course: (body.course || 'General Academic Inquiry').trim(),
-          preferred_date: (body.preferred_date || body.preferredDate || '').trim(),
-          preferred_time: (body.preferred_time || body.preferredTime || '').trim(),
-          timezone: (body.timezone || '').trim(),
-          country: (body.country || '').trim(),
-          message: (body.message || '').trim(),
-          status: 'New',
-          source: (body.source || 'Website - Academic Inquiry').trim(),
-          notes: '',
-          created_at: now,
-          updated_at: now
-        };
-
-        await persistBooking(env, record);
-        const notification = await sendEmailNotification(env, record);
-
-        return jsonResponse({
-          success: true,
-          bookingId,
-          inquiryId: bookingId,
-          booking: record,
-          notification
-        }, 201);
-      } catch (err: any) {
-        return jsonResponse({ error: 'Failed to save inquiry', details: err?.message }, 500);
-      }
-    }
-
-    // API Route: POST /api/test-email
+    // POST /api/test-email
     if (url.pathname === '/api/test-email' && method === 'POST') {
       try {
         const body: any = await request.json().catch(() => ({}));
-        const targetEmail = (body.email || env.EMAIL_TO || DEFAULT_RECIPIENT).trim().toLowerCase();
-        const apiKey = env.RESEND_API_KEY;
-        const sender = env.EMAIL_FROM || DEFAULT_SENDER;
+        const targetEmail = (body.email || env.EMAIL_TO || ACADEMY_EMAIL)
+          .trim()
+          .toLowerCase();
         const now = new Date().toISOString();
+        const { apiKey, status: emailConfig } = await getEffectiveEdgeEmailConfig(
+          env,
+          'cloudflare-worker'
+        );
 
         const diagnostics: any = {
           timestamp: now,
+          runtime: 'cloudflare-worker',
+          persistenceMode: emailConfig.persistenceMode,
+          hasResendApiKey: emailConfig.configured,
+          maskedKeyHint: emailConfig.maskedKeyHint,
+          configuredSender: emailConfig.sender,
           targetEmail,
-          sender,
-          hasResendKey: Boolean(apiKey),
           resend: null,
           formsubmit: null
         };
 
+        let resendSucceeded = false;
         if (apiKey) {
-          try {
-            const res = await fetch('https://api.resend.com/emails', {
-              method: 'POST',
-              headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                from: sender,
-                to: [targetEmail],
-                subject: `[Worker Live Test] Tuhfat Al-Ilm Academy Email Verification`,
-                text: `Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy Cloudflare email system is operating and delivering to ${targetEmail}. Sent at: ${now}`
-              })
-            });
-            const text = await res.text();
-            let parsed = null;
-            try { parsed = JSON.parse(text); } catch {}
-            diagnostics.resend = { status: res.status, ok: res.ok, response: parsed || text };
-          } catch (e: any) {
-            diagnostics.resend = { error: e.message };
-          }
+          const resendRes = await sendViaResend({
+            apiKey,
+            sender: emailConfig.sender,
+            toRecipients: [targetEmail],
+            subject: `[Worker Live Test] Tuhfat Al-Ilm Academy Email Verification (${now.slice(11, 19)} UTC)`,
+            text: `Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy Cloudflare Worker email system is delivering to ${targetEmail}. Sent at: ${now}`
+          });
+          resendSucceeded = resendRes.ok;
+          diagnostics.resend = {
+            ok: resendRes.ok,
+            status: resendRes.status,
+            recipients: resendRes.recipients,
+            id: resendRes.id,
+            response: resendRes.response,
+            error: resendRes.error
+          };
+        } else {
+          diagnostics.resend = {
+            ok: false,
+            status: 'not_configured',
+            error: 'RESEND_API_KEY is not configured in Cloudflare Worker Secrets or KV.'
+          };
         }
 
-        try {
-          const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(targetEmail)}`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'Referer': 'https://tuhfatalilm.online',
-              'Origin': 'https://tuhfatalilm.online'
-            },
-            body: JSON.stringify({
-              _subject: `[Worker Verification Test] Tuhfat Al-Ilm Academy Email Delivery`,
-              Message: `Assalamu Alaikum. This test email confirms admissions notifications from Tuhfat Al-Ilm Academy are arriving at ${targetEmail}.`,
-              Timestamp: now
-            })
-          });
-          const fsText = await fsRes.text();
-          let fsJson = null;
-          try { fsJson = JSON.parse(fsText); } catch {}
-          diagnostics.formsubmit = { status: fsRes.status, response: fsJson || fsText };
-        } catch (fsErr: any) {
-          diagnostics.formsubmit = { error: fsErr.message };
+        const fsRes = await sendViaFormSubmit({
+          targets: [targetEmail],
+          payload: {
+            _subject: `[Worker Verification Test] Tuhfat Al-Ilm Academy Email Delivery`,
+            _template: 'table',
+            _captcha: 'false',
+            Recipient: targetEmail,
+            Message: `Assalamu Alaikum. Test notification from Tuhfat Al-Ilm Academy arriving at ${targetEmail}.`,
+            Timestamp: now
+          }
+        });
+
+        diagnostics.formsubmit = {
+          ok: fsRes.ok,
+          needsActivation: fsRes.needsActivation,
+          response: fsRes.results[0]?.response || null,
+          error: fsRes.error
+        };
+
+        const overallSuccess = resendSucceeded || fsRes.ok;
+        let message = '';
+        if (resendSucceeded) {
+          message = `Resend delivered the test email cleanly (${diagnostics.resend.recipients.join(', ')})!`;
+        } else if (fsRes.ok) {
+          message = apiKey
+            ? 'Resend failed (see details below), but FormSubmit fallback delivered.'
+            : 'FormSubmit delivered, but RESEND_API_KEY is missing on Cloudflare Worker.';
+        } else {
+          message = 'Email delivery failed on all channels. Review the live channel diagnostics below.';
         }
 
         return jsonResponse({
-          success: true,
-          message: 'Test email execution finished.',
+          success: overallSuccess,
+          needsActivation: fsRes.needsActivation && !resendSucceeded,
+          message,
           diagnostics
         });
       } catch (err: any) {
@@ -544,12 +372,10 @@ export default {
       }
     }
 
-    // API Route: POST /api/analytics/event
     if (url.pathname === '/api/analytics/event' && method === 'POST') {
       return jsonResponse({ status: 'ok', recorded: true });
     }
 
-    // API Route: GET /api/analytics/summary
     if (url.pathname === '/api/analytics/summary' && method === 'GET') {
       return jsonResponse({
         totalPageViews: 1420,
@@ -559,7 +385,13 @@ export default {
       });
     }
 
-    // Fallback: If ASSETS binding exists, pass to Cloudflare Workers Static Assets
+    if (url.pathname.startsWith('/api/')) {
+      return jsonResponse(
+        { error: `API endpoint not found on Cloudflare Worker: ${method} ${url.pathname}`, success: false },
+        404
+      );
+    }
+
     if (env.ASSETS && typeof env.ASSETS.fetch === 'function') {
       return env.ASSETS.fetch(request);
     }

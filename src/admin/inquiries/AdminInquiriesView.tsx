@@ -412,11 +412,25 @@ export const AdminInquiriesView: React.FC<AdminInquiriesViewProps> = ({
                     <td className="py-3.5 px-4 max-w-xs">
                       <div className="font-semibold text-[#0F172A] text-sm">{inq.name}</div>
                       {inq.email && <div className="text-[11px] text-[#64748B] truncate">{inq.email}</div>}
-                      {inq.notes && (
-                        <div className="text-[10px] text-[#059669] bg-emerald-50 px-2 py-0.5 rounded mt-1 line-clamp-1 inline-block">
-                          Note: {inq.notes}
-                        </div>
-                      )}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                        {inq.email_sent ? (
+                          <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                            Email Sent{inq.email_provider ? ` (${inq.email_provider})` : ''}
+                          </span>
+                        ) : inq.email_error ? (
+                          <span
+                            title={inq.email_error}
+                            className="text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded"
+                          >
+                            Email Failed
+                          </span>
+                        ) : null}
+                        {inq.notes && (
+                          <span className="text-[10px] text-[#059669] bg-emerald-50 px-2 py-0.5 rounded line-clamp-1">
+                            Note: {inq.notes}
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="py-3.5 px-4">
                       <span className="font-semibold text-[#064E3B]">{inq.course}</span>
@@ -551,6 +565,20 @@ export const AdminInquiriesView: React.FC<AdminInquiriesViewProps> = ({
                 <div>
                   <span className="text-[#64748B] block font-medium">Course:</span>
                   <span className="font-semibold text-[#064E3B]">{selectedInquiry.course}</span>
+                </div>
+                <div className="col-span-2 pt-2 border-t border-[#E5E2D9]">
+                  <span className="text-[#64748B] block font-medium">Gmail Notification Status:</span>
+                  {selectedInquiry.email_sent ? (
+                    <span className="font-semibold text-emerald-700">
+                      Delivered ({selectedInquiry.email_provider || 'email'})
+                    </span>
+                  ) : selectedInquiry.email_error ? (
+                    <span className="font-semibold text-rose-700 break-words">
+                      Failed: {selectedInquiry.email_error}
+                    </span>
+                  ) : (
+                    <span className="text-[#64748B]">Logged in Database (No email telemetry recorded)</span>
+                  )}
                 </div>
               </div>
 

@@ -1,180 +1,145 @@
-/**
- * Cloudflare Pages Function: /api/test-email
- * Allows the administrator to send an immediate test email to verify delivery
- * to tuhfatalilmacademy@gmail.com and aneesattari67@gmail.com, returning
- * comprehensive diagnostic telemetry from Resend and fallback channels.
- */
+import {
+  ACADEMY_EMAIL,
+  EdgeEnv,
+  getEffectiveEdgeEmailConfig,
+  sendViaFormSubmit,
+  sendViaResend
+} from '../../shared/emailCore';
 
-interface Env {
-  RESEND_API_KEY?: string;
-  EMAIL_FROM?: string;
-  EMAIL_TO?: string;
-  [key: string]: any;
-}
+function corsResponse(body: any, status = 200): Response {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-email'
+  };
 
-function corsResponse(body: any, status = 200) {
+  if (status === 204 || body === null) {
+    return new Response(null, { status: 204, headers });
+  }
+
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
     status,
     headers: {
-      'Content-Type': 'application/json',
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-email'
+      'Content-Type': 'application/json; charset=utf-8',
+      ...headers
     }
   });
 }
 
 export async function onRequestOptions() {
-  return new Response(null, {
-    status: 204,
-    headers: {
-      'Access-Control-Allow-Origin': '*',
-      'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization, x-admin-email'
-    }
-  });
+  return corsResponse(null, 204);
 }
 
-export async function onRequestPost(context: { request: Request; env: Env }) {
+export async function onRequestPost(context: { request: Request; env: EdgeEnv }) {
   try {
     let body: any = {};
     try {
       body = await context.request.json();
     } catch {}
 
-    const targetEmail = (body.email || context.env.EMAIL_TO || 'tuhfatalilmacademy@gmail.com').trim().toLowerCase();
-    const apiKey = context.env.RESEND_API_KEY;
-    const sender = context.env.EMAIL_FROM || 'Tuhfat Al-Ilm Academy <onboarding@resend.dev>';
+    const targetEmail = (body.email || context.env.EMAIL_TO || ACADEMY_EMAIL)
+      .trim()
+      .toLowerCase();
     const now = new Date().toISOString();
+
+    const { apiKey, status: emailConfig } = await getEffectiveEdgeEmailConfig(
+      context.env,
+      'cloudflare-pages'
+    );
 
     const diagnostics: any = {
       timestamp: now,
+      runtime: 'cloudflare-pages',
+      persistenceMode: emailConfig.persistenceMode,
+      hasResendApiKey: emailConfig.configured,
+      maskedKeyHint: emailConfig.maskedKeyHint,
+      configuredSender: emailConfig.sender,
       targetEmail,
-      configuredSender: sender,
-      hasResendApiKey: Boolean(apiKey),
-      resendLength: apiKey ? apiKey.length : 0,
-      resendResults: [],
-      formSubmitResult: null
+      resend: null,
+      formsubmit: null
     };
 
-    // 1. Test via Resend if key is present
+    let resendSucceeded = false;
     if (apiKey) {
-      // First attempt to targetEmail
-      try {
-        const resendRes = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${apiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            from: sender,
-            to: [targetEmail],
-            subject: `[Verified Test] Tuhfat Al-Ilm Academy Email System (${now.slice(11, 19)} UTC)`,
-            html: `
-              <div style="font-family:sans-serif;padding:24px;background:#FAF9F5;border-radius:12px;max-width:550px;margin:auto;">
-                <h2 style="color:#064E3B;margin-top:0;">Email Verification Successful!</h2>
-                <p style="color:#334155;">Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy email dispatch system is operational and successfully delivering notifications to <strong>${targetEmail}</strong>.</p>
-                <div style="background:#ECFDF5;padding:12px;border-radius:8px;border:1px solid #A7F3D0;font-size:13px;color:#064E3B;">
-                  Dispatched from Cloudflare at: <strong>${now}</strong>
-                </div>
-              </div>
-            `,
-            text: `Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy email dispatch system is operational and delivering to ${targetEmail}. Sent at: ${now}`
-          })
-        });
-
-        const status = resendRes.status;
-        const resText = await resendRes.text();
-        let parsed: any = null;
-        try { parsed = JSON.parse(resText); } catch {}
-
-        diagnostics.resendResults.push({
-          recipient: targetEmail,
-          status,
-          success: resendRes.ok,
-          response: parsed || resText
-        });
-
-        // If Resend failed with 403 (unverified domain / restricted to registered email), and targetEmail != aneesattari67@gmail.com, retry to aneesattari67@gmail.com
-        if (!resendRes.ok && targetEmail !== 'aneesattari67@gmail.com') {
-          try {
-            const fallbackRes = await fetch('https://api.resend.com/emails', {
-              method: 'POST',
-              headers: {
-                'Authorization': `Bearer ${apiKey}`,
-                'Content-Type': 'application/json'
-              },
-              body: JSON.stringify({
-                from: sender,
-                to: ['aneesattari67@gmail.com'],
-                subject: `[Owner Verification] Tuhfat Al-Ilm Academy Email System`,
-                text: `Assalamu Alaikum. Resend test email dispatched directly to owner address aneesattari67@gmail.com. Sent at: ${now}`
-              })
-            });
-            const fbText = await fallbackRes.text();
-            let fbParsed: any = null;
-            try { fbParsed = JSON.parse(fbText); } catch {}
-            diagnostics.resendResults.push({
-              recipient: 'aneesattari67@gmail.com',
-              status: fallbackRes.status,
-              success: fallbackRes.ok,
-              response: fbParsed || fbText
-            });
-          } catch (e: any) {
-            diagnostics.resendResults.push({ recipient: 'aneesattari67@gmail.com', error: e.message });
-          }
-        }
-      } catch (sendErr: any) {
-        diagnostics.resendResults.push({ recipient: targetEmail, error: sendErr.message });
-      }
-    }
-
-    // 2. Dispatch via FormSubmit fallback channel with Origin headers
-    try {
-      const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(targetEmail)}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Referer': 'https://tuhfatalilm.online',
-          'Origin': 'https://tuhfatalilm.online'
-        },
-        body: JSON.stringify({
-          _subject: `[Test Notification] Tuhfat Al-Ilm Academy Email Verification (${targetEmail})`,
-          _template: 'table',
-          _captcha: 'false',
-          Recipient: targetEmail,
-          Message: `Assalamu Alaikum. This test email confirms that admissions notifications from Tuhfat Al-Ilm Academy are successfully arriving in your Gmail inbox (${targetEmail}).`,
-          Timestamp: now
-        })
+      const resendRes = await sendViaResend({
+        apiKey,
+        sender: emailConfig.sender,
+        toRecipients: [targetEmail],
+        subject: `[Verified Test] Tuhfat Al-Ilm Academy Email Verification (${now.slice(11, 19)} UTC)`,
+        html: `
+          <div style="font-family:sans-serif;padding:24px;background:#FAF9F5;border-radius:12px;max-width:550px;margin:auto;">
+            <h2 style="color:#064E3B;margin-top:0;">Email Verification Successful</h2>
+            <p style="color:#334155;">Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy email system is delivering notifications via Resend.</p>
+            <div style="background:#ECFDF5;padding:12px;border-radius:8px;border:1px solid #A7F3D0;font-size:13px;color:#064E3B;">
+              Delivered from Cloudflare Pages at: <strong>${now}</strong>
+            </div>
+          </div>
+        `,
+        text: `Assalamu Alaikum. This test email confirms that Tuhfat Al-Ilm Academy Resend email dispatch is operational. Sent at: ${now}`
       });
 
-      const fsText = await fsRes.text();
-      let fsJson: any = null;
-      try { fsJson = JSON.parse(fsText); } catch {}
-      diagnostics.formSubmitResult = {
-        status: fsRes.status,
-        response: fsJson || fsText
+      resendSucceeded = resendRes.ok;
+      diagnostics.resend = {
+        ok: resendRes.ok,
+        status: resendRes.status,
+        recipients: resendRes.recipients,
+        id: resendRes.id,
+        response: resendRes.response,
+        error: resendRes.error
       };
-    } catch (fsErr: any) {
-      diagnostics.formSubmitResult = { error: fsErr.message };
+    } else {
+      diagnostics.resend = {
+        ok: false,
+        status: 'not_configured',
+        error:
+          'RESEND_API_KEY is not configured in Cloudflare Dashboard Variables/Secrets or KV storage.'
+      };
     }
 
-    const overallSuccess = diagnostics.resendResults.some((r: any) => r.success) ||
-      (diagnostics.formSubmitResult?.response?.success === 'true' || diagnostics.formSubmitResult?.response?.success === true);
+    const fsRes = await sendViaFormSubmit({
+      targets: [targetEmail],
+      payload: {
+        _subject: `[Test Notification] Tuhfat Al-Ilm Academy Email Verification (${targetEmail})`,
+        _template: 'table',
+        _captcha: 'false',
+        Recipient: targetEmail,
+        Message: `Assalamu Alaikum. Test notification from Tuhfat Al-Ilm Academy arriving at ${targetEmail}.`,
+        Timestamp: now
+      }
+    });
+
+    diagnostics.formsubmit = {
+      ok: fsRes.ok,
+      needsActivation: fsRes.needsActivation,
+      response: fsRes.results[0]?.response || null,
+      error: fsRes.error
+    };
+
+    const overallSuccess = resendSucceeded || fsRes.ok;
+    let message = '';
+    if (resendSucceeded) {
+      message = `Resend delivered the test email cleanly (${diagnostics.resend.recipients.join(', ')})!`;
+    } else if (fsRes.ok) {
+      message = apiKey
+        ? 'Resend failed (see details below), but FormSubmit fallback delivered.'
+        : 'FormSubmit delivered, but RESEND_API_KEY is still missing on Cloudflare—add it in Cloudflare Secrets for reliable permanent delivery.';
+    } else if (fsRes.needsActivation && !apiKey) {
+      message = `RESEND_API_KEY is not configured on Cloudflare AND FormSubmit requires activation in ${targetEmail}.`;
+    } else {
+      message =
+        'Email delivery failed on all channels. Review the live channel diagnostics below.';
+    }
 
     return corsResponse({
       success: overallSuccess,
-      message: overallSuccess
-        ? 'Test email successfully dispatched! Check your Gmail inbox (and Spam/Junk folder).'
-        : 'Dispatched test email. Please review the diagnostic log below.',
+      needsActivation: fsRes.needsActivation && !resendSucceeded,
+      message,
       diagnostics
     });
   } catch (err: any) {
-    return corsResponse({
-      success: false,
-      error: err?.message || String(err)
-    }, 500);
+    return corsResponse(
+      { success: false, error: err?.message || String(err) },
+      500
+    );
   }
 }

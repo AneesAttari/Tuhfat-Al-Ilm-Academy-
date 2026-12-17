@@ -49,24 +49,48 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ adminEmail
   const [savingPrefs, setSavingPrefs] = useState(false);
   const [prefsMsg, setPrefsMsg] = useState<string | null>(null);
 
-  // Resend API Key State
+  // Resend API Key & Runtime Diagnostics State
   const [resendApiKey, setResendApiKey] = useState('');
   const [savingResendKey, setSavingResendKey] = useState(false);
   const [resendKeyMsg, setResendKeyMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [emailConfig, setEmailConfig] = useState<{
+    configured: boolean;
+    persistenceMode: 'env-secret' | 'kv' | 'database' | 'none';
+    maskedKeyHint: string;
+    sender: string;
+    domainVerified: boolean;
+    hasKv: boolean;
+    recipients: string[];
+    runtime: string;
+  } | null>(null);
 
-  useEffect(() => {
+  const loadContentDiagnostics = () => {
     fetch('/api/content')
-      .then((res) => res.json())
+      .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
+        if (!data) return;
+        if (data.emailConfig) {
+          setEmailConfig(data.emailConfig);
+        }
+        // Only populate key if explicitly returned (masked hint is preferred)
         if (data.settings?.resend_api_key) {
           setResendApiKey(data.settings.resend_api_key);
         }
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadContentDiagnostics();
   }, []);
 
   const handleSaveResendKey = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmed = resendApiKey.trim();
+    if (!trimmed) {
+      setResendKeyMsg({ type: 'error', text: 'Please enter a valid Resend API key starting with re_.' });
+      return;
+    }
     setSavingResendKey(true);
     setResendKeyMsg(null);
     try {
@@ -76,13 +100,27 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ adminEmail
           'Content-Type': 'application/json',
           'x-admin-email': adminEmail
         },
-        body: JSON.stringify({ settings: { resend_api_key: resendApiKey.trim() } })
+        body: JSON.stringify({ settings: { resend_api_key: trimmed } })
       });
-      if (res.ok) {
-        setResendKeyMsg({ type: 'success', text: 'Resend API key saved and activated successfully!' });
-        setTimeout(() => setResendKeyMsg(null), 4000);
+      const data = await res.json().catch(() => ({}));
+      if (data?.emailConfig) {
+        setEmailConfig(data.emailConfig);
+      }
+
+      if (res.ok && data?.success !== false && data?.persisted !== false) {
+        setResendKeyMsg({
+          type: 'success',
+          text: data?.message || 'Resend API key saved permanently and activated!'
+        });
+        setResendApiKey('');
+        setTimeout(() => setResendKeyMsg(null), 5000);
       } else {
-        setResendKeyMsg({ type: 'error', text: 'Failed to save Resend API key.' });
+        setResendKeyMsg({
+          type: 'error',
+          text:
+            data?.error ||
+            'Could not persist Resend API key on this runtime. Configure RESEND_API_KEY in Cloudflare Environment Variables & Secrets.'
+        });
       }
     } catch (err: any) {
       setResendKeyMsg({ type: 'error', text: err?.message || 'Network error saving Resend API key.' });
@@ -110,69 +148,81 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ adminEmail
     setTestEmailFeedback(null);
 
     try {
-      // 1. Try server endpoint
-      const result = await safePostJson('/api/test-email', {
-        email: cleanTarget
-      }, {
-        'x-admin-email': adminEmail
-      });
+      // 1. Authoritative server endpoint
+      const result = await safePostJson(
+        '/api/test-email',
+        { email: cleanTarget },
+        { 'x-admin-email': adminEmail }
+      );
 
       if (result && result.diagnostics) {
+        const resendOk = Boolean(result.diagnostics?.resend?.ok);
+        const fsOk = Boolean(result.diagnostics?.formsubmit?.ok);
         const isPendingActivation = Boolean(
-          result.needsActivation ||
-          result.diagnostics?.formsubmit?.needsActivation ||
-          result.diagnostics?.formsubmit?.response?.message?.toLowerCase().includes('activation')
+          !resendOk &&
+            (result.needsActivation ||
+              result.diagnostics?.formsubmit?.needsActivation ||
+              result.diagnostics?.formsubmit?.response?.message?.toLowerCase().includes('activation'))
         );
 
         setTestEmailFeedback({
-          success: result.success && !isPendingActivation,
+          success: resendOk || fsOk,
           needsActivation: isPendingActivation,
-          message: isPendingActivation
-            ? `Action Required: FormSubmit sent an activation email to ${cleanTarget}. Please check your Gmail (inbox and Spam / Junk / Promotions folders) and click the "Activate Form" button to allow incoming emails.`
-            : (result.message || 'Test email dispatched. Review channel status below.'),
+          message:
+            result.message ||
+            (resendOk
+              ? `Resend delivered test email to ${cleanTarget}!`
+              : 'Email test completed — review channel logs below.'),
           details: result.diagnostics
         });
         setTestingEmail(false);
         return;
       }
 
-      // 2. Direct browser fallback if static hosting
+      // 2. Direct browser fallback ONLY if backend API endpoint was unreachable
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
       const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(cleanTarget)}`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Referer': 'https://tuhfatalilm.online',
-          'Origin': 'https://tuhfatalilm.online'
+          Accept: 'application/json',
+          Referer: 'https://tuhfatalilm.online',
+          Origin: 'https://tuhfatalilm.online'
         },
         body: JSON.stringify({
           _subject: `[Browser Test] Tuhfat Al-Ilm Academy Email Verification (${cleanTarget})`,
           _template: 'table',
           _captcha: 'false',
           Recipient: cleanTarget,
-          Message: `Assalamu Alaikum. This test email confirms admissions notifications from Tuhfat Al-Ilm Academy arrive directly at ${cleanTarget}.`,
+          Message: `Assalamu Alaikum. Test email confirming notifications arrive at ${cleanTarget}.`,
           Timestamp: new Date().toISOString()
-        })
-      });
+        }),
+        signal: controller.signal
+      }).finally(() => clearTimeout(timer));
 
       const fsJson = await fsRes.json().catch(() => ({}));
-      const isPendingActivation = Boolean(
-        fsJson?.message?.toLowerCase().includes('activation') ||
-        fsJson?.message?.toLowerCase().includes('activate')
-      );
+      const msgLower = String(fsJson?.message || '').toLowerCase();
+      const isPendingActivation = msgLower.includes('activation') || msgLower.includes('activate');
+      const delivered = fsRes.ok && !isPendingActivation && (fsJson?.success === 'true' || fsJson?.success === true);
 
       setTestEmailFeedback({
-        success: (fsJson?.success === 'true' || fsJson?.success === true) && !isPendingActivation,
+        success: delivered,
         needsActivation: isPendingActivation,
         message: isPendingActivation
-          ? `Action Required: FormSubmit sent an activation link to ${cleanTarget}. Please open Gmail (check Inbox & Spam folder) and click "Activate Form" once to activate delivery.`
-          : (fsJson?.message || 'Test notification dispatched successfully!'),
-        details: { formsubmit: fsJson }
+          ? `Backend API unreachable and FormSubmit requires activation for ${cleanTarget}. Open Gmail (including Spam) and click "Activate Form".`
+          : delivered
+          ? 'Test notification dispatched via fallback!'
+          : fsJson?.message || 'Fallback delivery rejected or rate-limited.',
+        details: { formsubmit: { ok: delivered, response: fsJson } }
       });
     } catch (err: any) {
       setTestEmailFeedback({
         success: false,
-        message: err?.message || 'Failed to dispatch test email. Please check your internet connection.'
+        message:
+          err?.name === 'AbortError'
+            ? 'Email test timed out after 8 seconds (FormSubmit gateway throttled). Configure RESEND_API_KEY in Cloudflare for reliable instant delivery.'
+            : err?.message || 'Failed to dispatch test email. Please check your connection.'
       });
     } finally {
       setTestingEmail(false);
@@ -509,34 +559,75 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ adminEmail
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#F1F5F9]">
             <div className="flex items-center gap-2 text-sm font-bold text-[#0F172A]">
               <KeyRound className="w-4 h-4 text-[#059669]" />
-              <span>Resend Email API Key (300 Free Monthly Dispatches)</span>
+              <span>Resend Email API Key &amp; Runtime Health</span>
             </div>
             <span
               className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
-                resendApiKey
+                emailConfig?.configured
                   ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'bg-amber-50 text-amber-800 border-amber-200'
+                  : 'bg-red-50 text-red-800 border-red-200'
               }`}
             >
-              {resendApiKey ? 'Key Connected & Ready' : 'Key Not Configured'}
+              {emailConfig?.configured
+                ? `Active (${
+                    emailConfig.persistenceMode === 'env-secret'
+                      ? 'Cloudflare / Env Secret'
+                      : emailConfig.persistenceMode === 'kv'
+                      ? 'Cloudflare KV'
+                      : 'Database'
+                  }: ${emailConfig.maskedKeyHint})`
+                : 'Not Active on Live Runtime'}
             </span>
           </div>
 
+          {emailConfig && !emailConfig.configured && emailConfig.runtime.startsWith('cloudflare') && !emailConfig.hasKv && (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-950 space-y-1.5">
+              <div className="font-bold flex items-center gap-1.5 text-amber-900">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>Action Needed for Cloudflare Hosting ({emailConfig.runtime})</span>
+              </div>
+              <p className="leading-relaxed text-[11px]">
+                Your live website is running on stateless Cloudflare without a KV namespace or Environment Secret attached yet. Keys entered only in this form cannot survive across Cloudflare edge servers unless you either:
+              </p>
+              <ol className="list-decimal pl-4 space-y-0.5 text-[11px]">
+                <li>
+                  Open <strong>Cloudflare Dashboard → Workers &amp; Pages → your project → Settings → Variables and Secrets</strong>, add <code className="bg-white px-1 py-0.5 rounded border border-amber-300">RESEND_API_KEY</code> (Secret) and redeploy, <strong>or</strong>
+                </li>
+                <li>
+                  Bind a Cloudflare KV namespace named <code className="bg-white px-1 py-0.5 rounded border border-amber-300">INQUIRIES_KV</code> so keys saved here persist permanently.
+                </li>
+              </ol>
+            </div>
+          )}
+
+          {emailConfig && emailConfig.configured && (
+            <div className="p-3.5 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] text-[11px] text-[#064E3B] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>Live Runtime:</strong> {emailConfig.runtime} · <strong>Active Key:</strong>{' '}
+                <code className="bg-white px-1.5 py-0.5 rounded border border-emerald-200">{emailConfig.maskedKeyHint}</code> ·{' '}
+                <strong>Sender:</strong> {emailConfig.sender}
+              </div>
+              <div className="font-semibold">
+                Target: {emailConfig.recipients.join(', ')}
+              </div>
+            </div>
+          )}
+
           <p className="text-xs text-[#64748B]">
-            Save your Resend API Key here (<code className="bg-[#FAF9F5] px-1 py-0.5 rounded border border-[#E2E8F0]">re_...</code>). It provides instant, high-deliverability email dispatch directly to your inbox.
+            Save or rotate your Resend API Key (<code className="bg-[#FAF9F5] px-1 py-0.5 rounded border border-[#E2E8F0]">re_...</code>). On Node servers or Cloudflare with KV bound, this updates your active key immediately.
           </p>
 
           <form onSubmit={handleSaveResendKey} className="space-y-3">
             <div>
               <label className="block text-xs font-semibold text-[#374151] mb-1.5">
-                Resend API Key
+                {emailConfig?.configured ? 'Update / Replace Resend API Key' : 'Resend API Key'}
               </label>
               <div className="flex flex-col sm:flex-row gap-2">
                 <input
                   type="password"
                   value={resendApiKey}
                   onChange={(e) => setResendApiKey(e.target.value)}
-                  placeholder="re_xxxxxxxxxxxxxxxxxxxxxxxx"
+                  placeholder={emailConfig?.configured ? `Active: ${emailConfig.maskedKeyHint} (paste new key to replace)` : 're_xxxxxxxxxxxxxxxxxxxxxxxx'}
                   className="flex-1 font-mono px-3.5 py-2.5 rounded-xl border border-[#CBD5E1] text-xs text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-1 focus:ring-[#064E3B] focus:border-[#064E3B] bg-white transition-colors"
                 />
                 <button
@@ -552,16 +643,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ adminEmail
 
             {resendKeyMsg && (
               <div
-                className={`p-3 rounded-xl text-xs flex items-center gap-2 ${
+                className={`p-3 rounded-xl text-xs flex items-start gap-2 ${
                   resendKeyMsg.type === 'success'
                     ? 'bg-[#F0FDF4] border border-[#BBF7D0] text-[#166534]'
                     : 'bg-red-50 border border-red-200 text-red-700'
                 }`}
               >
                 {resendKeyMsg.type === 'success' ? (
-                  <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0 mt-0.5" />
                 ) : (
-                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+                  <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
                 )}
                 <span>{resendKeyMsg.text}</span>
               </div>
@@ -569,19 +660,13 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ adminEmail
           </form>
 
           <div className="p-3.5 rounded-2xl bg-[#FAF9F5] border border-[#E5E2D9] text-xs text-[#475569] space-y-1.5">
-            <div className="font-semibold text-[#1E2320]">How Resend Free Tier Works:</div>
+            <div className="font-semibold text-[#1E2320]">How Resend Free Tier &amp; Gmail Routing Work:</div>
             <ul className="list-disc pl-4 space-y-1 text-[11px] leading-relaxed">
               <li>
-                <strong>Free Quota:</strong> Resend provides 3,000 free emails/month (100 free emails/day) on free accounts.
+                <strong>Free Quota:</strong> Resend provides 3,000 free emails/month (100/day) with zero expiration.
               </li>
               <li>
-                <strong>Free Sender Limitation:</strong> When using the default sender (<code className="bg-white px-1 py-0.5 rounded border border-gray-200">onboarding@resend.dev</code>), Resend <em>only delivers to the email address registered with your Resend account</em> (<code className="bg-white px-1 py-0.5 rounded border border-gray-200">aneesattari67@gmail.com</code>).
-              </li>
-              <li>
-                <strong>Sending to both inboxes:</strong> If you want Resend to send to both <code className="bg-white px-1 py-0.5 rounded border border-gray-200">aneesattari67@gmail.com</code> and <code className="bg-white px-1 py-0.5 rounded border border-gray-200">tuhfatalilmacademy@gmail.com</code> simultaneously, add and verify your custom domain <code className="bg-white px-1 py-0.5 rounded border border-gray-200">tuhfatalilm.online</code> at <em>resend.com/domains</em>.
-              </li>
-              <li>
-                <strong>Guaranteed FormSubmit Fallback:</strong> If Resend encounters domain restrictions or is unconfigured, FormSubmit automatically delivers to both addresses concurrently!
+                <strong>Free Sender Limitation:</strong> When using the default sender (<code className="bg-white px-1 py-0.5 rounded border border-gray-200">onboarding@resend.dev</code>), Resend delivers only to the single Gmail registered on your Resend account (<code className="bg-white px-1 py-0.5 rounded border border-gray-200">aneesattari67@gmail.com</code>). To receive copies at <code className="bg-white px-1 py-0.5 rounded border border-gray-200">tuhfatalilmacademy@gmail.com</code> too, verify <code className="bg-white px-1 py-0.5 rounded border border-gray-200">tuhfatalilm.online</code> at <em>resend.com/domains</em> (and set <code className="bg-white px-1 py-0.5 rounded border border-gray-200">EMAIL_FROM=admissions@tuhfatalilm.online</code>) or set up a quick Gmail auto-forward filter.
               </li>
             </ul>
           </div>

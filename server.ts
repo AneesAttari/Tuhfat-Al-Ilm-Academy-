@@ -5,6 +5,15 @@ import path from 'node:path';
 import fs from 'node:fs';
 import dotenv from 'dotenv';
 import nodemailer from 'nodemailer';
+import {
+  ACADEMY_EMAIL,
+  DEFAULT_SENDER,
+  OWNER_EMAIL,
+  generateBookingEmailHtml,
+  maskApiKey,
+  sendViaFormSubmit,
+  sendViaResend
+} from './shared/emailCore';
 
 dotenv.config();
 
@@ -652,18 +661,36 @@ async function seedTeachersTable() {
 }
 
 // Helper to get Resend API Key from environment or site_settings
-async function getEffectiveResendApiKey(): Promise<string> {
+async function getEffectiveResendApiKey(): Promise<{ key: string; mode: 'env-secret' | 'database' | 'none' }> {
   const envKey = (process.env.RESEND_API_KEY || '').trim();
-  if (envKey) return envKey;
+  if (envKey) return { key: envKey, mode: 'env-secret' };
   try {
     const row = await dbQueryOne("SELECT value FROM site_settings WHERE key_name = 'resend_api_key'");
-    return (row?.value || '').trim();
-  } catch {
-    return '';
-  }
+    const dbKey = (row?.value || '').trim();
+    if (dbKey) return { key: dbKey, mode: 'database' };
+  } catch {}
+  return { key: '', mode: 'none' };
 }
 
-// Email Notification Dispatcher
+async function getNodeEmailConfigStatus() {
+  const { key, mode } = await getEffectiveResendApiKey();
+  const sender = (process.env.EMAIL_FROM || DEFAULT_SENDER).trim();
+  const domainVerified = !sender.toLowerCase().includes('resend.dev');
+  const recipients = domainVerified ? getAuthorizedAdminEmails() : [OWNER_EMAIL];
+
+  return {
+    configured: Boolean(key),
+    persistenceMode: mode,
+    maskedKeyHint: maskApiKey(key),
+    sender,
+    domainVerified,
+    hasKv: true,
+    recipients,
+    runtime: isMysql ? 'node-mysql' : 'node-sqlite'
+  };
+}
+
+// Email Notification Dispatcher (Resend -> SMTP -> Bounded FormSubmit)
 async function dispatchTrialBookingNotification(booking: {
   id: string;
   name: string;
@@ -677,9 +704,17 @@ async function dispatchTrialBookingNotification(booking: {
   country?: string;
   message?: string;
   source?: string;
-}) {
+  created_at?: string;
+}): Promise<{
+  sent: boolean;
+  provider: 'resend' | 'smtp' | 'formsubmit' | 'none';
+  status: 'sent' | 'failed' | 'pending_configuration';
+  id?: string;
+  recipient: string;
+  error?: string;
+  needsActivation?: boolean;
+}> {
   const recipients = getAuthorizedAdminEmails();
-
   const subject = `[Tuhfat Al-Ilm Academy] New Trial Booking: ${booking.name} (${booking.course})`;
   const bodyText = `
 Assalamu Alaikum,
@@ -703,66 +738,47 @@ Notes / Message:
 ${booking.message || 'No additional notes provided.'}
 
 Booking ID:         ${booking.id}
-Submitted At:       ${new Date().toISOString()}
+Submitted At:       ${booking.created_at || new Date().toISOString()}
 --------------------------------------------------
 
-This booking has been securely saved to the Academy Admissions Database.
-You can manage this student and assign an instructor via the Admin Portal at /admin.
-`;
+You can manage this student via the Admin Portal at /admin.
+`.trim();
 
-  const now = new Date().toISOString();
-  let status = 'logged';
-  let errorMsg: string | null = null;
-  let resendSent = false;
+  const now = booking.created_at || new Date().toISOString();
+  let status: 'sent' | 'failed' | 'pending_configuration' = 'pending_configuration';
+  let provider: 'resend' | 'smtp' | 'formsubmit' | 'none' = 'none';
+  let errorMsg: string | undefined;
+  let messageId: string | undefined;
+  let deliveredTo: string[] = recipients;
+  let needsActivation = false;
 
-  const resendApiKey = await getEffectiveResendApiKey();
+  const { key: resendApiKey } = await getEffectiveResendApiKey();
+  const sender = (process.env.EMAIL_FROM || DEFAULT_SENDER).trim();
 
   if (resendApiKey) {
-    try {
-      const sender = process.env.EMAIL_FROM || 'Tuhfat Al-Ilm Academy <onboarding@resend.dev>';
-      const isDevDomain = sender.includes('resend.dev');
-      // If using onboarding@resend.dev on Resend free tier (300 free emails), Resend ONLY accepts delivery to the account registration email (aneesattari67@gmail.com).
-      // If a custom verified domain is used, delivery goes to both aneesattari67@gmail.com and tuhfatalilmacademy@gmail.com.
-      const toRecipients = isDevDomain ? ['aneesattari67@gmail.com'] : recipients;
+    const html = generateBookingEmailHtml({ ...booking, submitted_at: now });
+    const resendRes = await sendViaResend({
+      apiKey: resendApiKey,
+      sender,
+      replyTo: booking.email,
+      subject: `New Free Trial Booking — Tuhfat Al-Ilm Academy: ${booking.name} (${booking.course})`,
+      html,
+      text: bodyText
+    });
 
-      const resendPayload: any = {
-        from: sender,
-        to: toRecipients,
-        subject: `New Free Trial Booking — Tuhfat Al-Ilm Academy: ${booking.name} (${booking.course})`,
-        text: bodyText
-      };
-      const isValidEmail = Boolean(booking.email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(booking.email));
-      if (isValidEmail && booking.email) {
-        resendPayload.reply_to = booking.email;
-      }
-
-      const resendRes = await fetch('https://api.resend.com/emails', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${resendApiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(resendPayload)
-      });
-
-      if (resendRes.ok) {
-        status = 'sent';
-        resendSent = true;
-        console.log(`[Email] Resend notification sent successfully to ${toRecipients.join(', ')}`);
-      } else {
-        const errText = await resendRes.text();
-        errorMsg = `Resend error (${resendRes.status}): ${errText}`;
-        console.warn(`[Email] Resend API error:`, errorMsg);
-      }
-    } catch (err: any) {
-      errorMsg = err.message || String(err);
-      console.warn(`[Email] Resend network dispatch failed:`, errorMsg);
+    if (resendRes.ok) {
+      status = 'sent';
+      provider = 'resend';
+      messageId = resendRes.id;
+      deliveredTo = resendRes.recipients;
+      console.log(`[Email] Resend notification sent to ${deliveredTo.join(', ')}`);
+    } else {
+      errorMsg = resendRes.error;
+      console.warn(`[Email] Resend failed:`, errorMsg);
     }
   }
 
-  // If Resend is not configured or did not succeed, attempt SMTP or guaranteed FormSubmit fallback
-  if (!resendSent) {
-    if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+  if (status !== 'sent' && process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
     try {
       const transporter = nodemailer.createTransport({
         host: process.env.SMTP_HOST,
@@ -774,27 +790,27 @@ You can manage this student and assign an instructor via the Admin Portal at /ad
         }
       });
 
-      await transporter.sendMail({
+      const info = await transporter.sendMail({
         from: `"${process.env.SMTP_FROM || 'Tuhfat Al-Ilm Academy'}" <${process.env.SMTP_USER}>`,
         to: recipients.join(', '),
         subject,
         text: bodyText
       });
       status = 'sent';
-      console.log(`[Email] Notification email successfully sent to ${recipients.join(', ')}`);
+      provider = 'smtp';
+      messageId = info.messageId;
+      deliveredTo = recipients;
+      console.log(`[Email] SMTP notification sent to ${recipients.join(', ')}`);
     } catch (err: any) {
-      status = 'failed';
-      errorMsg = err.message || String(err);
-      console.error('[Email] Failed to send SMTP email notification:', err);
+      errorMsg = [errorMsg, `SMTP: ${err?.message || String(err)}`].filter(Boolean).join(' | ');
+      console.error('[Email] SMTP failed:', err);
     }
-  } else {
-    console.log(`[Email Notification Logged for Academy Owner]
-To: ${recipients.join(', ')}
-Subject: ${subject}
-${bodyText}`);
+  }
 
-    try {
-      const fsPayload = {
+  if (status !== 'sent') {
+    const fsRes = await sendViaFormSubmit({
+      targets: recipients,
+      payload: {
         _subject: subject,
         _template: 'table',
         _captcha: 'false',
@@ -806,59 +822,36 @@ ${bodyText}`);
         'Country / Location': booking.country || 'Not specified',
         'Preferred Date': booking.preferred_date || 'Flexible',
         'Preferred Time': booking.preferred_time || 'Flexible',
-        'Timezone': booking.timezone || 'Not specified',
+        Timezone: booking.timezone || 'Not specified',
         'Message / Notes': booking.message || 'None',
         'Booking Reference ID': booking.id,
         'Submitted Date': now
-      };
-
-      // Dispatch dedicated primary HTTP requests to both aneesattari67@gmail.com and tuhfatalilmacademy@gmail.com
-      const dispatchResults = await Promise.allSettled(
-        recipients.map(async (targetEmail) => {
-          const res = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(targetEmail)}`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'Referer': 'https://tuhfatalilm.online',
-              'Origin': 'https://tuhfatalilm.online'
-            },
-            body: JSON.stringify(fsPayload)
-          });
-          const json: any = await res.json().catch(() => null);
-          return { email: targetEmail, ok: res.ok, json };
-        })
-      );
-
-      const anyOk = dispatchResults.some(
-        (r) => r.status === 'fulfilled' && (r.value.json?.success === 'true' || r.value.json?.success === true)
-      );
-
-      if (anyOk) {
-        status = 'sent';
-      } else {
-        const errorDetails = dispatchResults
-          .map((r) => {
-            if (r.status === 'fulfilled') {
-              return `${r.value.email}: ${r.value.json?.message || (r.value.ok ? 'Sent' : 'Failed')}`;
-            }
-            return `Network error: ${r.reason}`;
-          })
-          .join('; ');
-        errorMsg = errorDetails;
       }
-    } catch (e: any) {
-      console.warn('[Server Background Email Note]:', e?.message);
+    });
+
+    if (fsRes.ok) {
+      status = 'sent';
+      provider = 'formsubmit';
+      messageId = `fs-${booking.id}`;
+      deliveredTo = fsRes.results.filter((r) => r.ok).map((r) => r.target);
+    } else {
+      status = resendApiKey ? 'failed' : 'pending_configuration';
+      needsActivation = fsRes.needsActivation;
+      errorMsg = [errorMsg, fsRes.error ? `FormSubmit: ${fsRes.error}` : '']
+        .filter(Boolean)
+        .join(' | ');
     }
   }
-}
 
   try {
     for (const recipient of recipients) {
-      await dbExecute(`
+      await dbExecute(
+        `
         INSERT INTO email_notifications (id, inquiry_id, recipient, subject, body, status, error_message, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-      `, [crypto.randomUUID(), booking.id, recipient, subject, bodyText, status, errorMsg, now]);
+      `,
+        [crypto.randomUUID(), booking.id, recipient, subject, bodyText, status, errorMsg || null, now]
+      );
     }
 
     if (status === 'sent') {
@@ -867,6 +860,16 @@ ${bodyText}`);
   } catch (e) {
     console.error('[Email Log] Failed to record notification in db:', e);
   }
+
+  return {
+    sent: status === 'sent',
+    provider,
+    status,
+    id: messageId,
+    recipient: deliveredTo.join(', '),
+    error: errorMsg,
+    needsActivation
+  };
 }
 
 // Session verification helpers
@@ -1818,38 +1821,58 @@ async function startServer() {
     res.json({ success: true, message: 'Administrator password updated successfully.' });
   });
 
-  // Site Settings / CMS Endpoints
-  app.get('/api/content', async (_req: Request, res: Response) => {
-    const rows = await dbQueryAll('SELECT key_name, value FROM site_settings');
-    const settings: Record<string, string> = {};
-    for (const r of rows) settings[r.key_name || r.key] = r.value;
-    res.json({ settings });
+  // Site Settings / CMS Endpoints (never leak resend_api_key publicly)
+  app.get('/api/content', async (_req: Request, res: Response, next: NextFunction) => {
+    try {
+      const rows = await dbQueryAll('SELECT key_name, value FROM site_settings');
+      const settings: Record<string, string> = {};
+      for (const r of rows) {
+        const keyName = r.key_name || r.key;
+        if (keyName !== 'resend_api_key') {
+          settings[keyName] = r.value;
+        }
+      }
+      const emailConfig = await getNodeEmailConfigStatus();
+      res.json({ settings, emailConfig });
+    } catch (err) {
+      next(err);
+    }
   });
 
-  app.put('/api/content', async (req: Request, res: Response) => {
-    const admin = await getAdminFromSession(req);
-    if (!admin) {
-      res.status(401).json({ error: 'Unauthorized.' });
-      return;
-    }
-
-    const settings = req.body.settings;
-    if (!settings || typeof settings !== 'object') {
-      res.status(400).json({ error: 'Missing settings payload' });
-      return;
-    }
-
-    const now = new Date().toISOString();
-    for (const [k, v] of Object.entries(settings)) {
-      const existing = await dbQueryOne('SELECT key_name FROM site_settings WHERE key_name = ?', [k]);
-      if (existing) {
-        await dbExecute('UPDATE site_settings SET value = ?, updated_at = ? WHERE key_name = ?', [String(v), now, k]);
-      } else {
-        await dbExecute('INSERT INTO site_settings (key_name, value, updated_at) VALUES (?, ?, ?)', [k, String(v), now]);
+  app.put('/api/content', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const admin = await getAdminFromSession(req);
+      if (!admin) {
+        res.status(401).json({ error: 'Unauthorized.' });
+        return;
       }
-    }
 
-    res.json({ success: true, message: 'Changes saved successfully.' });
+      const settings = req.body.settings;
+      if (!settings || typeof settings !== 'object') {
+        res.status(400).json({ error: 'Missing settings payload' });
+        return;
+      }
+
+      const now = new Date().toISOString();
+      for (const [k, v] of Object.entries(settings)) {
+        const existing = await dbQueryOne('SELECT key_name FROM site_settings WHERE key_name = ?', [k]);
+        if (existing) {
+          await dbExecute('UPDATE site_settings SET value = ?, updated_at = ? WHERE key_name = ?', [String(v), now, k]);
+        } else {
+          await dbExecute('INSERT INTO site_settings (key_name, value, updated_at) VALUES (?, ?, ?)', [k, String(v), now]);
+        }
+      }
+
+      const emailConfig = await getNodeEmailConfigStatus();
+      res.json({
+        success: true,
+        persisted: true,
+        message: 'Changes saved permanently to server database.',
+        emailConfig
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Courses Endpoints
@@ -2088,218 +2111,248 @@ async function startServer() {
     res.json({ inquiries: rows });
   });
 
-  app.post('/api/trial-bookings', async (req: Request, res: Response) => {
-    const name = req.body.name?.trim();
-    const phone = req.body.phone?.trim();
-    const email = req.body.email?.trim() || '';
-    const course = req.body.course?.trim() || 'Quran Reading / Nazra';
-    const parent_name = req.body.parent_name?.trim() || req.body.parentName?.trim() || '';
-    const preferred_date = req.body.preferred_date?.trim() || req.body.preferredDate?.trim() || '';
-    const preferred_time = req.body.preferred_time?.trim() || req.body.preferredTime?.trim() || '';
-    const timezone = req.body.timezone?.trim() || '';
-    const country = req.body.country?.trim() || '';
-    const message = req.body.message?.trim() || '';
-    const source = req.body.source?.trim() || 'Trial Booking Form';
-    const notes = req.body.notes?.trim() || '';
-
-    if (!name || !phone) {
-      res.status(400).json({ error: 'Student Name and Phone / WhatsApp number are required.' });
-      return;
-    }
-
-    const id = 'TAB-' + Math.floor(100000 + Math.random() * 900000);
-    const now = new Date().toISOString();
-
-    await dbExecute(`
-      INSERT INTO inquiries (
-        id, name, parent_name, email, phone, course, preferred_date, preferred_time, 
-        timezone, country, message, status, source, notes, email_sent, created_at, updated_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, ?, 0, ?, ?)
-    `, [
-      id, name, parent_name, email, phone, course, preferred_date, preferred_time,
-      timezone, country, message, source, notes, now, now
-    ]);
-
-    await dispatchTrialBookingNotification({
-      id, name, parent_name, email, phone, course, preferred_date, preferred_time, timezone, country, message, source
-    });
-
-    res.status(201).json({
-      success: true,
-      message: 'Your trial booking has been received! Our academic coordinator will contact you via email & WhatsApp to confirm your class schedule.',
-      bookingId: id,
-      booking: { id, name, parent_name, email, phone, course, preferred_date, preferred_time, timezone, status: 'New', created_at: now }
-    });
-  });
-
-  app.post('/api/inquiries', async (req: Request, res: Response) => {
-    const name = req.body.name?.trim();
-    const phone = req.body.phone?.trim();
-    const email = req.body.email?.trim() || '';
-    const course = req.body.course?.trim() || 'General Inquiry';
-    const parent_name = req.body.parent_name?.trim() || req.body.parentName?.trim() || '';
-    const preferred_date = req.body.preferred_date?.trim() || req.body.preferredDate?.trim() || '';
-    const preferred_time = req.body.preferred_time?.trim() || req.body.preferredTime?.trim() || '';
-    const timezone = req.body.timezone?.trim() || '';
-    const country = req.body.country?.trim() || '';
-    const message = req.body.message?.trim() || '';
-    const source = req.body.source?.trim() || 'Website';
-    const notes = req.body.notes?.trim() || '';
-
-    if (!name || !phone) {
-      res.status(400).json({ error: 'Name and Phone/WhatsApp are required.' });
-      return;
-    }
-
-    const id = 'TAB-' + Math.floor(100000 + Math.random() * 900000);
-    const now = new Date().toISOString();
-
-    await dbExecute(`
-      INSERT INTO inquiries (
-        id, name, parent_name, email, phone, course, preferred_date, preferred_time, 
-        timezone, country, message, status, source, notes, email_sent, created_at, updated_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, ?, 0, ?, ?)
-    `, [
-      id, name, parent_name, email, phone, course, preferred_date, preferred_time,
-      timezone, country, message, source, notes, now, now
-    ]);
-
-    await dispatchTrialBookingNotification({
-      id, name, parent_name, email, phone, course, preferred_date, preferred_time, timezone, country, message, source
-    });
-
-    res.status(201).json({ success: true, message: 'Inquiry saved successfully.', inquiryId: id });
-  });
-
-  app.get('/api/email-notifications', async (req: Request, res: Response) => {
-    const admin = await getAdminFromSession(req);
-    if (!admin) {
-      res.status(401).json({ error: 'Unauthorized.' });
-      return;
-    }
-
-    const rows = await dbQueryAll('SELECT * FROM email_notifications ORDER BY created_at DESC LIMIT 50');
-    res.json({ notifications: rows });
-  });
-
-  app.post('/api/test-email', async (req: Request, res: Response) => {
-    const admin = await getAdminFromSession(req);
-    if (!admin) {
-      res.status(401).json({ error: 'Unauthorized.' });
-      return;
-    }
-
-    const targetEmail = (req.body.email || 'tuhfatalilmacademy@gmail.com').trim().toLowerCase();
-    const now = new Date().toISOString();
-
-    const results: any = {
-      timestamp: now,
-      targetEmail,
-      resend: null,
-      smtp: null,
-      formsubmit: null
-    };
-
-    // 1. Resend
-    const resendApiKey = await getEffectiveResendApiKey();
-    if (resendApiKey) {
-      try {
-        const sender = process.env.EMAIL_FROM || 'Tuhfat Al-Ilm Academy <onboarding@resend.dev>';
-        const resendRes = await fetch('https://api.resend.com/emails', {
-          method: 'POST',
-          headers: {
-            'Authorization': `Bearer ${resendApiKey}`,
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify({
-            from: sender,
-            to: [targetEmail],
-            subject: `[Live Test] Tuhfat Al-Ilm Academy Email Verification`,
-            text: `Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy email system is operating and delivering to ${targetEmail}. Sent at: ${now}`
-          })
-        });
-        const resText = await resendRes.text();
-        let parsed = null;
-        try { parsed = JSON.parse(resText); } catch {}
-        results.resend = { status: resendRes.status, ok: resendRes.ok, response: parsed || resText };
-      } catch (err: any) {
-        results.resend = { error: err.message };
-      }
-    } else {
-      results.resend = { status: 'not_configured', message: 'RESEND_API_KEY is not set in environment or site_settings.' };
-    }
-
-    // 2. SMTP
-    if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-      try {
-        const transporter = nodemailer.createTransport({
-          host: process.env.SMTP_HOST,
-          port: Number(process.env.SMTP_PORT || 587),
-          secure: process.env.SMTP_SECURE === 'true',
-          auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
-        });
-        await transporter.sendMail({
-          from: `"${process.env.SMTP_FROM || 'Tuhfat Al-Ilm Academy'}" <${process.env.SMTP_USER}>`,
-          to: targetEmail,
-          subject: `[SMTP Test] Tuhfat Al-Ilm Academy Email Verification`,
-          text: `Assalamu Alaikum. SMTP email verification successful for ${targetEmail}. Sent at: ${now}`
-        });
-        results.smtp = { ok: true, status: 'sent' };
-      } catch (err: any) {
-        results.smtp = { ok: false, error: err.message };
-      }
-    } else {
-      results.smtp = { status: 'not_configured', message: 'Hostinger SMTP credentials not set in environment.' };
-    }
-
-    // 3. FormSubmit fallback
+  app.post('/api/trial-bookings', async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const fsRes = await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(targetEmail)}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Accept': 'application/json',
-          'Referer': 'https://tuhfatalilm.online',
-          'Origin': 'https://tuhfatalilm.online'
-        },
-        body: JSON.stringify({
+      const name = req.body.name?.trim();
+      const phone = req.body.phone?.trim();
+      const email = req.body.email?.trim() || '';
+      const course = req.body.course?.trim() || 'Quran Reading / Nazra';
+      const parent_name = req.body.parent_name?.trim() || req.body.parentName?.trim() || '';
+      const preferred_date = req.body.preferred_date?.trim() || req.body.preferredDate?.trim() || '';
+      const preferred_time = req.body.preferred_time?.trim() || req.body.preferredTime?.trim() || '';
+      const timezone = req.body.timezone?.trim() || '';
+      const country = req.body.country?.trim() || '';
+      const message = req.body.message?.trim() || '';
+      const source = req.body.source?.trim() || 'Trial Booking Form';
+      const notes = req.body.notes?.trim() || '';
+
+      if (!name || !phone) {
+        res.status(400).json({ error: 'Student Name and Phone / WhatsApp number are required.' });
+        return;
+      }
+
+      const incomingId = typeof req.body.id === 'string' && /^TAB-\d{6}$/.test(req.body.id) ? req.body.id : '';
+      const id = incomingId || 'TAB-' + Math.floor(100000 + Math.random() * 900000);
+      const now = new Date().toISOString();
+
+      const existing = await dbQueryOne('SELECT id FROM inquiries WHERE id = ?', [id]);
+      if (!existing) {
+        await dbExecute(`
+          INSERT INTO inquiries (
+            id, name, parent_name, email, phone, course, preferred_date, preferred_time, 
+            timezone, country, message, status, source, notes, email_sent, created_at, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, ?, 0, ?, ?)
+        `, [
+          id, name, parent_name, email, phone, course, preferred_date, preferred_time,
+          timezone, country, message, source, notes, now, now
+        ]);
+      }
+
+      const notification = await dispatchTrialBookingNotification({
+        id, name, parent_name, email, phone, course, preferred_date, preferred_time, timezone, country, message, source, created_at: now
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Your trial booking has been received! Our academic coordinator will contact you via email & WhatsApp to confirm your class schedule.',
+        bookingId: id,
+        notification,
+        booking: {
+          id, name, parent_name, email, phone, course, preferred_date, preferred_time, timezone,
+          status: 'New',
+          email_sent: notification.sent,
+          email_provider: notification.provider,
+          email_error: notification.error,
+          created_at: now
+        }
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/inquiries', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const name = req.body.name?.trim();
+      const phone = req.body.phone?.trim();
+      const email = req.body.email?.trim() || '';
+      const course = req.body.course?.trim() || 'General Inquiry';
+      const parent_name = req.body.parent_name?.trim() || req.body.parentName?.trim() || '';
+      const preferred_date = req.body.preferred_date?.trim() || req.body.preferredDate?.trim() || '';
+      const preferred_time = req.body.preferred_time?.trim() || req.body.preferredTime?.trim() || '';
+      const timezone = req.body.timezone?.trim() || '';
+      const country = req.body.country?.trim() || '';
+      const message = req.body.message?.trim() || '';
+      const source = req.body.source?.trim() || 'Website';
+      const notes = req.body.notes?.trim() || '';
+
+      if (!name || !phone) {
+        res.status(400).json({ error: 'Name and Phone/WhatsApp are required.' });
+        return;
+      }
+
+      const incomingId = typeof req.body.id === 'string' && /^TAB-\d{6}$/.test(req.body.id) ? req.body.id : '';
+      const id = incomingId || 'TAB-' + Math.floor(100000 + Math.random() * 900000);
+      const now = new Date().toISOString();
+
+      const existing = await dbQueryOne('SELECT id FROM inquiries WHERE id = ?', [id]);
+      if (!existing) {
+        await dbExecute(`
+          INSERT INTO inquiries (
+            id, name, parent_name, email, phone, course, preferred_date, preferred_time, 
+            timezone, country, message, status, source, notes, email_sent, created_at, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'New', ?, ?, 0, ?, ?)
+        `, [
+          id, name, parent_name, email, phone, course, preferred_date, preferred_time,
+          timezone, country, message, source, notes, now, now
+        ]);
+      }
+
+      const notification = await dispatchTrialBookingNotification({
+        id, name, parent_name, email, phone, course, preferred_date, preferred_time, timezone, country, message, source, created_at: now
+      });
+
+      res.status(201).json({
+        success: true,
+        message: 'Inquiry saved successfully.',
+        inquiryId: id,
+        bookingId: id,
+        notification
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.get('/api/email-notifications', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const admin = await getAdminFromSession(req);
+      if (!admin) {
+        res.status(401).json({ error: 'Unauthorized.' });
+        return;
+      }
+
+      const rows = await dbQueryAll('SELECT * FROM email_notifications ORDER BY created_at DESC LIMIT 50');
+      res.json({ notifications: rows });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  app.post('/api/test-email', async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const admin = await getAdminFromSession(req);
+      if (!admin) {
+        res.status(401).json({ error: 'Unauthorized.' });
+        return;
+      }
+
+      const targetEmail = (req.body.email || ACADEMY_EMAIL).trim().toLowerCase();
+      const now = new Date().toISOString();
+      const emailConfig = await getNodeEmailConfigStatus();
+
+      const results: any = {
+        timestamp: now,
+        runtime: emailConfig.runtime,
+        persistenceMode: emailConfig.persistenceMode,
+        hasResendApiKey: emailConfig.configured,
+        maskedKeyHint: emailConfig.maskedKeyHint,
+        targetEmail,
+        resend: null,
+        smtp: null,
+        formsubmit: null
+      };
+
+      const { key: resendApiKey } = await getEffectiveResendApiKey();
+      let resendSucceeded = false;
+
+      if (resendApiKey) {
+        const resendRes = await sendViaResend({
+          apiKey: resendApiKey,
+          sender: emailConfig.sender,
+          toRecipients: [targetEmail],
+          subject: `[Live Test] Tuhfat Al-Ilm Academy Email Verification`,
+          text: `Assalamu Alaikum. This test email confirms that your Tuhfat Al-Ilm Academy email system is operating and delivering to ${targetEmail}. Sent at: ${now}`
+        });
+        resendSucceeded = resendRes.ok;
+        results.resend = {
+          ok: resendRes.ok,
+          status: resendRes.status,
+          recipients: resendRes.recipients,
+          id: resendRes.id,
+          response: resendRes.response,
+          error: resendRes.error
+        };
+      } else {
+        results.resend = {
+          ok: false,
+          status: 'not_configured',
+          error: 'RESEND_API_KEY is not set in environment or server database.'
+        };
+      }
+
+      if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+        try {
+          const transporter = nodemailer.createTransport({
+            host: process.env.SMTP_HOST,
+            port: Number(process.env.SMTP_PORT || 587),
+            secure: process.env.SMTP_SECURE === 'true',
+            auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+          });
+          await transporter.sendMail({
+            from: `"${process.env.SMTP_FROM || 'Tuhfat Al-Ilm Academy'}" <${process.env.SMTP_USER}>`,
+            to: targetEmail,
+            subject: `[SMTP Test] Tuhfat Al-Ilm Academy Email Verification`,
+            text: `Assalamu Alaikum. SMTP email verification successful for ${targetEmail}. Sent at: ${now}`
+          });
+          results.smtp = { ok: true, status: 'sent' };
+        } catch (err: any) {
+          results.smtp = { ok: false, error: err?.message || String(err) };
+        }
+      } else {
+        results.smtp = { status: 'not_configured', message: 'Hostinger SMTP credentials not set.' };
+      }
+
+      const fsRes = await sendViaFormSubmit({
+        targets: [targetEmail],
+        payload: {
           _subject: `[Verification Test] Tuhfat Al-Ilm Academy Email Delivery (${targetEmail})`,
           _template: 'table',
           _captcha: 'false',
-          'Recipient': targetEmail,
-          'Message': `Assalamu Alaikum. This test email confirms admissions notifications from Tuhfat Al-Ilm Academy are successfully arriving at ${targetEmail}.`,
-          'Timestamp': now
-        })
+          Recipient: targetEmail,
+          Message: `Assalamu Alaikum. This test email confirms admissions notifications from Tuhfat Al-Ilm Academy arrive at ${targetEmail}.`,
+          Timestamp: now
+        }
       });
-      const fsText = await fsRes.text();
-      let fsJson: any = null;
-      try { fsJson = JSON.parse(fsText); } catch {}
-      const isPendingActivation = Boolean(
-        fsJson?.message?.toLowerCase().includes('activation') ||
-        fsJson?.message?.toLowerCase().includes('activate')
-      );
+
       results.formsubmit = {
-        status: fsRes.status,
         ok: fsRes.ok,
-        needsActivation: isPendingActivation,
-        response: fsJson || fsText
+        needsActivation: fsRes.needsActivation,
+        response: fsRes.results[0]?.response || null,
+        error: fsRes.error
       };
-    } catch (fsErr: any) {
-      results.formsubmit = { error: fsErr.message };
+
+      const overallSuccess = resendSucceeded || Boolean(results.smtp?.ok) || fsRes.ok;
+
+      res.json({
+        success: overallSuccess,
+        needsActivation: fsRes.needsActivation && !resendSucceeded,
+        message: resendSucceeded
+          ? `Resend delivered test email cleanly (${results.resend.recipients.join(', ')})!`
+          : results.smtp?.ok
+          ? `SMTP delivered test email to ${targetEmail}!`
+          : fsRes.ok
+          ? 'FormSubmit fallback delivered test email.'
+          : fsRes.needsActivation
+          ? `Resend failed/unconfigured and FormSubmit requires activation in ${targetEmail}.`
+          : 'Test email failed across all channels. Review channel diagnostics below.',
+        diagnostics: results
+      });
+    } catch (err) {
+      next(err);
     }
-
-    const isActivationNeeded = results.formsubmit?.needsActivation;
-
-    res.json({
-      success: !isActivationNeeded,
-      needsActivation: isActivationNeeded,
-      message: isActivationNeeded
-        ? `FormSubmit activation required for ${targetEmail}: An activation email has been sent. Please open Gmail (check Primary & Spam folder) and click 'Activate Form' once to activate incoming emails.`
-        : 'Test email execution completed. See detailed channel results below.',
-      diagnostics: results
-    });
   });
 
   app.put('/api/inquiries/:id', async (req: Request, res: Response) => {
@@ -3066,10 +3119,29 @@ async function startServer() {
     app.use(vite.middlewares);
   }
 
+  // Global Express 4 async error middleware (prevents unhandled errors from hanging or crashing Node)
+  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[Tuhfat Server Error]:', err);
+    if (!res.headersSent) {
+      res.status(err?.status || 500).json({
+        error: err?.message || 'Internal server error',
+        success: false
+      });
+    }
+  });
+
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`[Tuhfat Server] Listening on http://0.0.0.0:${PORT}`);
   });
 }
+
+process.on('unhandledRejection', (reason) => {
+  console.error('[Tuhfat Server] Unhandled Promise Rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('[Tuhfat Server] Uncaught Exception:', err);
+});
 
 startServer().catch((err) => {
   console.error('[Tuhfat Server] Failed to start server:', err);

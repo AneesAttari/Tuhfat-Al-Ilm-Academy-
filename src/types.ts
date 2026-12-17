@@ -99,6 +99,9 @@ export interface Inquiry {
   preferred_time?: string;
   timezone?: string;
   country?: string;
+  email_sent?: boolean | number;
+  email_provider?: string;
+  email_error?: string;
   created_at: string;
   updated_at: string;
 }

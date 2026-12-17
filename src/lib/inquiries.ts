@@ -17,6 +17,9 @@ export interface InquiryRecord {
   status: 'New' | 'Contacted' | 'Trial Scheduled' | 'Enrolled' | 'Closed';
   source?: string;
   notes?: string;
+  email_sent?: boolean;
+  email_provider?: string;
+  email_error?: string;
   created_at: string;
   updated_at: string;
 }
@@ -68,13 +71,23 @@ export function saveLocalInquiry(record: InquiryRecord): void {
 }
 
 /**
- * Robustly submits an inquiry or trial booking.
- * Guaranteed to succeed even under Cloudflare Workers Static Assets
- * or when offline by saving to local storage and synchronizing with Firestore.
+ * Submits an inquiry or trial booking to the authoritative server API
+ * and Firestore, without cancelling in-flight email delivery at 2.5s
+ * or firing duplicate FormSubmit blasts that cause IP rate-limit blocks.
  */
 export async function submitInquiryOrTrial(
   params: SubmitTrialParams
-): Promise<{ success: boolean; bookingId: string; booking: InquiryRecord }> {
+): Promise<{
+  success: boolean;
+  bookingId: string;
+  booking: InquiryRecord;
+  notification?: {
+    sent?: boolean;
+    provider?: string;
+    status?: string;
+    error?: string | null;
+  };
+}> {
   const cleanName = (params.name || '').trim();
   const cleanPhone = (params.phone || '').trim();
 
@@ -104,95 +117,134 @@ export async function submitInquiryOrTrial(
     updated_at: now
   };
 
-  // 1. Instantly guarantee persistence in localStorage for immediate client-side reliability & admin access
+  // 1. Immediately guarantee localStorage persistence
   saveLocalInquiry(record);
 
-  // 2. Concurrently attempt synchronization with Firestore and Node backend (with 1500ms bound)
-  // This guarantees the user is NEVER blocked by slow network, Cloudflare static routing, or Firestore connectivity
   const syncTimeout = <T>(promise: Promise<T>, ms: number): Promise<T | null> =>
     Promise.race([
       promise,
       new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))
     ]).catch(() => null);
 
+  // 2. Immediately write to Firestore (non-blocking up to 6s)
   const firestoreSync = async () => {
     try {
-      const ref = doc(db, 'inquiries', bookingId);
-      await setDoc(ref, record);
+      const ref = doc(db, 'inquiries', record.id);
+      await setDoc(ref, record, { merge: true });
     } catch (fsErr) {
       console.info('Firestore inquiry write skipped/cached:', fsErr);
     }
   };
 
+  // 3. Authoritative backend API dispatch (15s allowance so Resend / fallback finishes cleanly)
+  let serverResult: any = null;
+  let serverReachable = false;
+
   const serverApiSync = async () => {
     try {
       const endpoint = params.formMode === 'general' ? '/api/inquiries' : '/api/trial-bookings';
-      const serverResult = await safePostJson(endpoint, {
+      const result = await safePostJson(endpoint, {
         ...record,
         source: record.source
       });
 
-      if (serverResult && (serverResult.bookingId || serverResult.booking?.id)) {
-        record.id = serverResult.bookingId || serverResult.booking?.id;
+      if (result && typeof result === 'object' && ('success' in result || 'bookingId' in result || 'inquiryId' in result)) {
+        serverReachable = true;
+        serverResult = result;
+        const resolvedId = result.bookingId || result.inquiryId || result.booking?.id;
+        if (resolvedId) {
+          record.id = resolvedId;
+        }
+        if (result.notification) {
+          record.email_sent = Boolean(result.notification.sent);
+          record.email_provider = result.notification.provider || result.notification.status || 'server';
+          if (result.notification.error) {
+            record.email_error = String(result.notification.error);
+          }
+        }
         saveLocalInquiry(record);
       }
     } catch (apiErr) {
-      console.info('Server API dispatch skipped or running on static hosting:', apiErr);
+      console.info('Server API dispatch unreachable:', apiErr);
     }
   };
 
-  const directEmailSync = async () => {
-    const recipients = ['aneesattari67@gmail.com', 'tuhfatalilmacademy@gmail.com'];
-    const emailPayload = {
-      _subject: `New Free Trial Class Booking: ${record.name} (${record.course})`,
-      _template: 'table',
-      _captcha: 'false',
-      'Booking Reference ID': record.id,
-      'Student Name': record.name,
-      'Parent / Guardian': record.parent_name || 'N/A',
-      'Phone / WhatsApp': record.phone,
-      'Email Address': record.email || 'Not provided',
-      'Selected Course': record.course,
-      'Preferred Date': record.preferred_date || 'Flexible',
-      'Preferred Time': record.preferred_time || 'Flexible',
-      'Timezone': record.timezone || 'Not specified',
-      'Country': record.country || 'Not specified',
-      'Message / Notes': record.message || 'None',
-      'Submission Timestamp': record.created_at
-    };
-
-    await Promise.allSettled(
-      recipients.map(async (targetEmail) => {
-        try {
-          await fetch(`https://formsubmit.co/ajax/${encodeURIComponent(targetEmail)}`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Accept': 'application/json',
-              'Referer': 'https://tuhfatalilm.online',
-              'Origin': 'https://tuhfatalilm.online'
-            },
-            body: JSON.stringify(emailPayload),
-            keepalive: true
-          });
-        } catch (e) {
-          console.info(`Client-side email gateway dispatch note for ${targetEmail}:`, e);
-        }
-      })
-    );
-  };
-
-  // Run all sync operations concurrently with a 2500ms boundary
   await Promise.allSettled([
-    syncTimeout(firestoreSync(), 2500),
-    syncTimeout(serverApiSync(), 2500),
-    syncTimeout(directEmailSync(), 2500)
+    syncTimeout(firestoreSync(), 6000),
+    syncTimeout(serverApiSync(), 15000)
   ]);
+
+  // Update Firestore with authoritative server email delivery telemetry if available
+  if (serverReachable && serverResult?.notification) {
+    try {
+      const ref = doc(db, 'inquiries', record.id);
+      setDoc(
+        ref,
+        {
+          id: record.id,
+          email_sent: Boolean(serverResult.notification.sent),
+          email_provider: serverResult.notification.provider || serverResult.notification.status || 'unknown',
+          email_error: serverResult.notification.error || ''
+        },
+        { merge: true }
+      ).catch(() => {});
+    } catch {}
+  }
+
+  // 4. Only if the backend API is completely unreachable (offline/static fallback), attempt bounded client FormSubmit
+  if (!serverReachable) {
+    try {
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 7500) : null;
+      const fsRes = await fetch('https://formsubmit.co/ajax/aneesattari67@gmail.com', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'Referer': 'https://tuhfatalilm.online',
+          'Origin': 'https://tuhfatalilm.online'
+        },
+        body: JSON.stringify({
+          _subject: `New Free Trial Class Booking: ${record.name} (${record.course})`,
+          _template: 'table',
+          _captcha: 'false',
+          'Booking Reference ID': record.id,
+          'Student Name': record.name,
+          'Parent / Guardian': record.parent_name || 'N/A',
+          'Phone / WhatsApp': record.phone,
+          'Email Address': record.email || 'Not provided',
+          'Selected Course': record.course,
+          'Preferred Date': record.preferred_date || 'Flexible',
+          'Preferred Time': record.preferred_time || 'Flexible',
+          'Timezone': record.timezone || 'Not specified',
+          'Country': record.country || 'Not specified',
+          'Message / Notes': record.message || 'None',
+          'Submission Timestamp': record.created_at
+        }),
+        signal: controller?.signal
+      }).catch(() => null);
+      if (timer) clearTimeout(timer);
+
+      const fsJson: any = fsRes ? await fsRes.json().catch(() => null) : null;
+      const fsOk = Boolean(fsRes?.ok && (fsJson?.success === 'true' || fsJson?.success === true));
+      record.email_sent = fsOk;
+      record.email_provider = 'formsubmit-client';
+      if (!fsOk && fsJson?.message) {
+        record.email_error = fsJson.message;
+      }
+      saveLocalInquiry(record);
+    } catch {}
+  }
 
   return {
     success: true,
     bookingId: record.id,
-    booking: record
+    booking: record,
+    notification: serverResult?.notification || {
+      sent: Boolean(record.email_sent),
+      provider: record.email_provider || 'none',
+      status: record.email_sent ? 'sent' : 'failed',
+      error: record.email_error || null
+    }
   };
 }
-
