@@ -1,0 +1,11 @@
+# Cloudflare Workers + Static Assets Configuration
+# NOTE: `name` MUST match your exact Worker name in Cloudflare Dashboard -> Workers & Pages.
+name = "tuhfat-al-ilm-academy"
+main = "worker.ts"
+compatibility_date = "2025-12-01"
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+not_found_handling = "single-page-application"
