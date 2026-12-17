@@ -24,3 +24,6 @@
 /resources/ /resources 301
 /faq/ /faq 301
 /contact/ /contact 301
+
+# Universal SPA fallback for frontend routes (Cloudflare Pages routes /api/* to _worker.js via _routes.json)
+/* /index.html 200
