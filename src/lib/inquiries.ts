@@ -79,6 +79,7 @@ export async function submitInquiryOrTrial(
   params: SubmitTrialParams
 ): Promise<{
   success: boolean;
+  emailDelivered: boolean;
   bookingId: string;
   booking: InquiryRecord;
   notification?: {
@@ -236,15 +237,18 @@ export async function submitInquiryOrTrial(
     } catch {}
   }
 
+  const emailDelivered = Boolean(serverResult?.notification?.sent || record.email_sent);
+
   return {
-    success: true,
+    success: emailDelivered,
+    emailDelivered,
     bookingId: record.id,
     booking: record,
     notification: serverResult?.notification || {
-      sent: Boolean(record.email_sent),
+      sent: emailDelivered,
       provider: record.email_provider || 'none',
-      status: record.email_sent ? 'sent' : 'failed',
-      error: record.email_error || null
+      status: emailDelivered ? 'sent' : 'failed',
+      error: record.email_error || 'Email notification service is currently unavailable.'
     }
   };
 }

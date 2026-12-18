@@ -56,6 +56,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
 
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [failedBookingWhatsApp, setFailedBookingWhatsApp] = useState<string | null>(null);
   const [submittedBooking, setSubmittedBooking] = useState<{
     id: string;
     name: string;
@@ -102,6 +103,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitError(null);
+    setFailedBookingWhatsApp(null);
 
     const cleanName = name.trim();
     const cleanPhone = phone.trim();
@@ -132,6 +134,22 @@ export const ContactPage: React.FC<ContactPageProps> = ({
         formMode
       });
 
+      const emailDelivered = Boolean(result.notification?.sent);
+
+      if (!emailDelivered) {
+        const waText = `Assalamu Alaikum, I would like to book a free trial class (Ref: ${result.bookingId}). Student: ${cleanName}, Course: ${course.trim()}, Phone: ${cleanPhone}, Timings: ${preferredTime} (${preferredDays}).`;
+        setFailedBookingWhatsApp(`https://wa.me/923171503094?text=${encodeURIComponent(waText)}`);
+        setSubmittedBooking(null);
+        setSubmitError(
+          'Your trial booking email could not be sent right now, so your request was NOT dispatched to admissions. Please try again shortly or send your booking directly via WhatsApp below.'
+        );
+        setTimeout(() => {
+          const card = document.getElementById('booking-form-card');
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+        return;
+      }
+
       trackEvent('inquiry_submitted', {
         course: course.trim(),
         mode: formMode
@@ -154,6 +172,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
         }
       }, 50);
     } catch (err: any) {
+      setSubmittedBooking(null);
       setSubmitError(err.message || 'Unable to submit right now. Please try again or reach us directly on WhatsApp.');
     } finally {
       setSubmitting(false);
@@ -490,9 +509,22 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                     /* Actual Working Interactive Form */
                     <form onSubmit={handleSubmit} className="space-y-8">
                       {submitError && (
-                        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700 flex items-center gap-2">
-                          <span className="font-bold">Error:</span>
-                          <span>{submitError}</span>
+                        <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800 space-y-3">
+                          <div className="flex items-start gap-2">
+                            <span className="font-bold shrink-0">Delivery Error:</span>
+                            <span>{submitError}</span>
+                          </div>
+                          {failedBookingWhatsApp && (
+                            <a
+                              href={failedBookingWhatsApp}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs transition-colors"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>Send Trial Request via WhatsApp</span>
+                            </a>
+                          )}
                         </div>
                       )}
 
