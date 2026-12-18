@@ -75,8 +75,12 @@ export async function getEffectiveEdgeEmailConfig(
   if (envKey) persistenceMode = 'env-secret';
   else if (kvKey) persistenceMode = 'kv';
 
+  const configuredTo = (env?.EMAIL_TO || OWNER_EMAIL)
+    .split(',')
+    .map((e: string) => e.trim())
+    .filter(Boolean);
   const recipients = domainVerified
-    ? Array.from(new Set([env?.EMAIL_TO || ACADEMY_EMAIL, OWNER_EMAIL]))
+    ? (configuredTo.length > 0 ? Array.from(new Set(configuredTo)) : [OWNER_EMAIL])
     : [OWNER_EMAIL];
 
   return {
@@ -276,8 +280,6 @@ export async function sendViaResend(params: {
 
   let recipients = params.toRecipients?.length
     ? params.toRecipients
-    : domainVerified
-    ? [OWNER_EMAIL, ACADEMY_EMAIL]
     : [OWNER_EMAIL];
 
   const attemptSend = async (toList: string[]) => {
@@ -486,6 +488,7 @@ export async function dispatchEdgeBookingEmail(
     const resendRes = await sendViaResend({
       apiKey,
       sender: emailConfig.sender,
+      toRecipients: emailConfig.recipients,
       replyTo: booking.email,
       subject: `New Free Trial Booking — Tuhfat Al-Ilm Academy: ${booking.name} (${booking.course})`,
       html,
@@ -508,7 +511,7 @@ export async function dispatchEdgeBookingEmail(
 
   // Bounded FormSubmit fallback (strict JSON check + 7.5s timeout)
   const fsRes = await sendViaFormSubmit({
-    targets: [OWNER_EMAIL, ACADEMY_EMAIL],
+    targets: emailConfig.domainVerified ? emailConfig.recipients : [OWNER_EMAIL],
     payload: {
       _subject: `New Free Trial Class Booking: ${booking.name} (${booking.course})`,
       _template: 'table',

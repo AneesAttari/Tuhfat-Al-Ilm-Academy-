@@ -676,7 +676,13 @@ async function getNodeEmailConfigStatus() {
   const { key, mode } = await getEffectiveResendApiKey();
   const sender = (process.env.EMAIL_FROM || DEFAULT_SENDER).trim();
   const domainVerified = !sender.toLowerCase().includes('resend.dev');
-  const recipients = domainVerified ? getAuthorizedAdminEmails() : [OWNER_EMAIL];
+  const configuredTo = (process.env.EMAIL_TO || OWNER_EMAIL)
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  const recipients = domainVerified
+    ? (configuredTo.length > 0 ? configuredTo : [OWNER_EMAIL])
+    : [OWNER_EMAIL];
 
   return {
     configured: Boolean(key),
@@ -714,7 +720,11 @@ async function dispatchTrialBookingNotification(booking: {
   error?: string;
   needsActivation?: boolean;
 }> {
-  const recipients = getAuthorizedAdminEmails();
+  const configuredTo = (process.env.EMAIL_TO || OWNER_EMAIL)
+    .split(',')
+    .map((e) => e.trim())
+    .filter(Boolean);
+  const recipients = configuredTo.length > 0 ? configuredTo : [OWNER_EMAIL];
   const subject = `[Tuhfat Al-Ilm Academy] New Trial Booking: ${booking.name} (${booking.course})`;
   const bodyText = `
 Assalamu Alaikum,
@@ -760,6 +770,7 @@ You can manage this student via the Admin Portal at /admin.
     const resendRes = await sendViaResend({
       apiKey: resendApiKey,
       sender,
+      toRecipients: recipients,
       replyTo: booking.email,
       subject: `New Free Trial Booking — Tuhfat Al-Ilm Academy: ${booking.name} (${booking.course})`,
       html,
