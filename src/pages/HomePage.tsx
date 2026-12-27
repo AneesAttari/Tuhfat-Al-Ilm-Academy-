@@ -9,6 +9,7 @@ import { CourseCard } from '../components/CourseCard';
 import { Card3D } from '../components/Card3D';
 import { Hero3DStage } from '../components/Hero3DStage';
 import { InteractiveHowItWorks } from '../components/InteractiveHowItWorks';
+import { PlansSection } from '../components/PlansSection';
 import {
   ArrowRight,
   MessageCircle,
@@ -27,12 +28,35 @@ import {
   Baby,
   UserCheck,
   Mail,
-  Phone,
-  Compass
+  Phone
 } from 'lucide-react';
-const heroImg = '/images/closed_quran_rehal.webp';
+import heroBackdropImg from '../assets/images/hero_sanctuary_backdrop_1798363055593.jpg';
 const mosqueImg = '/images/peaceful_mosque_courtyard.webp';
 import { safeGetJson } from '../lib/apiSafe';
+
+const HERO_PATHWAYS = [
+  {
+    id: 'children' as const,
+    label: 'Children (4+)',
+    summary: 'Gentle Qaida, Nazra recitation, daily duas, and Islamic manners taught with patience.',
+    ctaLabel: 'Children’s Path',
+    targetCourse: 'childrens-islamic-education'
+  },
+  {
+    id: 'adults' as const,
+    label: 'Adults',
+    summary: 'Correct pronunciation, practical Tajweed rules, Quran translation, and daily Fiqh at your pace.',
+    ctaLabel: 'Tajweed & Adults',
+    targetCourse: 'tajweed'
+  },
+  {
+    id: 'hifz' as const,
+    label: 'Hifz Track',
+    summary: 'Structured memorization plans with daily Sabaq, Sabqi, and Manzil revision cycles.',
+    ctaLabel: 'Hifz Program',
+    targetCourse: 'hifz'
+  }
+];
 
 interface HomePageProps {
   onNavigate: (page: PageId, courseSlugOrName?: string) => void;
@@ -44,6 +68,11 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [courseCategoryFilter, setCourseCategoryFilter] = useState<'all' | 'recitation' | 'studies'>('all');
+  const [heroPathwayId, setHeroPathwayId] = useState<'children' | 'adults' | 'hifz'>('children');
+  const [heroBackdropFailed, setHeroBackdropFailed] = useState(false);
+
+  const activeHeroPathway =
+    HERO_PATHWAYS.find((p) => p.id === heroPathwayId) ?? HERO_PATHWAYS[0];
 
   // Load published courses, teachers, and announcements dynamically from database
   useEffect(() => {
@@ -102,8 +131,8 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
   // Showcase up to 6 courses on homepage
   const displayedCourses = filteredCourses.slice(0, 6);
 
-  // 4 Top FAQs for the homepage FAQ preview
-  const previewFaqs = FAQS.slice(0, 4);
+  // 6 Top FAQs for the homepage FAQ preview
+  const previewFaqs = FAQS.slice(0, 6);
 
   // Top 3 faculty members to feature
   const featuredTeachers = (teachers.length > 0 ? teachers : DEFAULT_TEACHERS).slice(0, 3);
@@ -120,170 +149,204 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
   return (
     <div className="space-y-16 lg:space-y-24 overflow-x-clip">
-      {/* Published Announcement Notice (if any) */}
+      {/* 0. Announcement Notice + 1. Hero grouped cleanly so there is no gap above the hero */}
+      <div>
       {announcements.length > 0 && (
-        <aside aria-label="Announcement" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4">
-          <ScrollReveal direction="fade-down" duration={500}>
-            <div className="p-4 rounded-2xl bg-[#ECFDF5] border border-[#A7F3D0] flex items-center justify-between gap-4 text-xs">
-              <div className="flex items-center gap-3">
-                <span className="p-2 rounded-xl bg-[#064E3B] text-white shrink-0" aria-hidden="true">
-                  <Bell className="w-4 h-4" />
-                </span>
-                <div>
-                  <strong className="text-[#064E3B] font-bold text-sm block">{announcements[0].title}</strong>
-                  <span className="text-[#047857]">{announcements[0].short_text}</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('contact')}
-                className="hidden sm:inline-flex items-center gap-1 font-semibold text-[#064E3B] hover:underline whitespace-nowrap cursor-pointer"
-              >
-                <span>Inquire</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+        <aside aria-label="Announcement" className="bg-[#021E16] border-b border-white/10">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-4 text-xs text-[#E2ECE7]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Bell className="w-3.5 h-3.5 text-[#D9B44A] shrink-0" aria-hidden="true" />
+              <p className="truncate">
+                <strong className="text-[#FAF9F5] font-semibold">{announcements[0].title}</strong>
+                <span aria-hidden="true" className="mx-2 text-[#D9B44A]">·</span>
+                <span className="text-[#D1FAE5]/85">{announcements[0].short_text}</span>
+              </p>
             </div>
-          </ScrollReveal>
+            <button
+              type="button"
+              onClick={() => onNavigate('contact')}
+              className="hidden sm:inline-flex items-center gap-1 font-semibold text-[#E8C96D] hover:text-white whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <span>Inquire</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </button>
+          </div>
         </aside>
       )}
 
-      {/* 1. HERO SECTION (Research-Grounded, Responsive & Mobile-First "First Look" with 3D Depth) */}
-      <section className="relative bg-gradient-to-b from-[#F4F1EA] via-[#FAF9F5] to-white pt-6 sm:pt-10 pb-12 sm:pb-16 lg:pt-16 lg:pb-24 border-b border-[#E5E2D9] overflow-hidden">
-        {/* Ambient Islamic Geometric Pattern Backdrop & Soft Gold Glow */}
-        <div className="absolute inset-0 bg-islamic-pattern-light opacity-70 pointer-events-none" aria-hidden="true" />
-        <div className="absolute -top-32 right-10 w-[500px] h-[500px] rounded-full bg-radial from-[#D9B44A]/10 via-emerald-600/5 to-transparent blur-3xl pointer-events-none" aria-hidden="true" />
+      {/* 1. HERO SECTION: Full-Bleed Deep-Emerald & Golden-Hour Architectural Showcase */}
+      <section className="relative bg-[#03261C] text-[#FAF9F5] border-b border-[#D9B44A]/35 overflow-hidden">
+        {/* Full-Bleed Architectural Sanctuary Backdrop */}
+        <div className="absolute inset-0 pointer-events-none" aria-hidden="true">
+          {!heroBackdropFailed && (
+            <img
+              src={heroBackdropImg}
+              alt=""
+              className="w-full h-full object-cover object-center scale-[1.01]"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              referrerPolicy="no-referrer"
+              onError={() => setHeroBackdropFailed(true)}
+            />
+          )}
+          {/* Measured emerald contrast scrim keeping golden mashrabiya light visible on the right */}
+          <div className="absolute inset-0 bg-gradient-to-b from-[#021E16]/90 via-[#03261C]/82 to-[#021A13]/94 lg:bg-gradient-to-r lg:from-[#021E16]/96 lg:via-[#03261C]/82 lg:to-[#03261C]/52" />
+          <div className="absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#D9B44A]/45 to-transparent" />
+        </div>
 
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-            {/* Left Content Column */}
-            <div className="lg:col-span-7 space-y-4 sm:space-y-5 text-center lg:text-left">
-              {/* Sacred Arabic Invocation & Grounded Academy Merits */}
-              <ScrollReveal direction="fade-up" delay={20}>
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-center lg:justify-start">
-                    <span className="font-arabic text-[#D9B44A] text-sm sm:text-base tracking-widest font-bold select-none drop-shadow-xs">
-                      بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-3 gap-y-1 text-xs font-semibold text-[#064E3B]">
-                    <span>Structured Curriculum</span>
-                    <span aria-hidden="true" className="text-[#D9B44A]">·</span>
-                    <span>Certified Huffaz &amp; Scholars</span>
-                    <span aria-hidden="true" className="text-[#D9B44A]">·</span>
-                    <span>1-on-1 Dedicated Classes</span>
-                  </div>
-                </div>
-              </ScrollReveal>
-
-              {/* Exact Hero Heading: Confident, balanced cadence */}
-              <ScrollReveal direction="fade-up" delay={70}>
-                <h1 className="text-2xl sm:text-4xl lg:text-[3.25rem] font-bold tracking-tight text-[#0F172A] leading-[1.2] sm:leading-[1.15] [text-wrap:balance]">
-                  <span className="block">Learn the Quran.</span>
-                  <span className="block text-[#064E3B]">Understand Islam.</span>
-                  <span className="block text-slate-800 text-[1.4rem] sm:text-3xl lg:text-4xl font-semibold">Grow with Authentic Knowledge.</span>
-                </h1>
-              </ScrollReveal>
-
-              {/* Concise, Internationally Understandable Introductory Copy */}
-              <ScrollReveal direction="fade-up" delay={120}>
-                <p className="text-sm sm:text-base lg:text-lg text-[#334155] leading-relaxed max-w-xl mx-auto lg:mx-0 font-normal">
-                  Tuhfat Al-Ilm Academy provides accessible online Quran and Islamic education worldwide, with personalized 1-on-1 pacing for children, beginners, and adults.
+        {/* Main Hero Split Container */}
+        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 lg:pt-16 pb-10 sm:pb-12 lg:pb-14">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-stretch">
+            {/* Left Editorial Content Column */}
+            <div className="lg:col-span-7 flex flex-col justify-center space-y-5 sm:space-y-6 text-center lg:text-left">
+              {/* Sacred Invocation & Unboxed Academy Line */}
+              <div className="space-y-2">
+                <p className="font-arabic text-[#E8C96D] text-lg sm:text-xl tracking-wide select-none">
+                  بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
                 </p>
-              </ScrollReveal>
-
-              {/* Streamlined Mobile-First Action System (2 Primary CTAs + Discovery Row) */}
-              <ScrollReveal direction="fade-up" delay={180}>
-                <div className="pt-1 space-y-3">
-                  {/* Primary Action Row: Two Clear Outcomes */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-row items-center justify-center lg:justify-start gap-2.5 sm:gap-3.5">
-                    {/* Primary CTA: Book a Free Trial directly */}
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('contact')}
-                      className="btn-tactile w-full lg:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 min-h-[48px] text-sm font-bold text-white bg-[#064E3B] hover:bg-[#043D2E] active:bg-[#022C22] border border-transparent hover:border-[#D9B44A]/40 rounded-xl shadow-md hover:shadow-lg transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064E3B] focus-visible:ring-offset-2 whitespace-nowrap"
-                    >
-                      <span>Book a Free Trial</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-
-                    {/* Secondary CTA: Direct WhatsApp Admissions Link */}
-                    <a
-                      href="https://wa.me/923171503094?text=Assalamu%20Alaikum%2C%20I%20would%20like%20to%20inquire%20about%20online%20classes%20at%20Tuhfat%20Al-Ilm%20Academy."
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => trackEvent('whatsapp_click', { page: '/' })}
-                      className="btn-tactile w-full lg:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] text-sm font-bold text-[#064E3B] bg-white hover:bg-[#F0FDF4] active:bg-[#DCFCE7] border border-[#CBD5E1] hover:border-[#86EFAC] rounded-xl shadow-xs transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-[#064E3B] focus-visible:ring-offset-2 whitespace-nowrap"
-                      aria-label="Contact Tuhfat Al-Ilm Academy on WhatsApp (opens in new tab)"
-                    >
-                      <MessageCircle className="w-4 h-4 text-[#059669]" />
-                      <span>WhatsApp Admissions</span>
-                    </a>
-                  </div>
-
-                  {/* Secondary Row: Syllabus Link & Featured 3D World Pill */}
-                  <div className="flex flex-wrap items-center justify-center lg:justify-start gap-3 pt-0.5">
-                    <button
-                      type="button"
-                      onClick={handleScrollToCourses}
-                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#064E3B] hover:text-[#043D2E] hover:underline py-1.5 px-2 cursor-pointer transition-colors"
-                    >
-                      <BookOpen className="w-3.5 h-3.5 text-[#064E3B]" />
-                      <span>View 9 Courses &amp; Syllabus &rarr;</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => onNavigate('explore-journey')}
-                      className="btn-tactile inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FEF3C7] to-[#FDE68A] hover:from-[#FDE68A] hover:to-[#FCD34D] border border-[#D9B44A]/60 shadow-xs text-xs font-semibold text-[#78350F] transition-all cursor-pointer"
-                      title="Explore our interactive 3D learning universe"
-                    >
-                      <Compass className="w-3.5 h-3.5 text-[#B45309]" />
-                      <span>Explore in 3D</span>
-                      <span className="text-[10px] font-extrabold px-1.5 py-0.5 bg-[#064E3B] text-white rounded-md uppercase tracking-wider">
-                        Interactive
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* Grounded Institutional Trust Strip */}
-                  <div className="pt-1.5 flex flex-wrap items-center justify-center lg:justify-start gap-x-4 gap-y-1.5 text-xs text-[#64748B]">
-                    <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
-                      <span>Flexible Schedules</span>
-                    </span>
-                    <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                    <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
-                      <span>1-on-1 Classes</span>
-                    </span>
-                    <span aria-hidden="true" className="text-[#CBD5E1]">·</span>
-                    <span className="flex items-center gap-1.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
-                      <span>Male &amp; Female Teachers</span>
-                    </span>
-                  </div>
+                <div className="flex flex-wrap items-center justify-center lg:justify-start gap-x-2.5 gap-y-1 text-xs sm:text-[13px] font-medium text-[#D1FAE5]/85">
+                  <span>Online Quran Academy</span>
+                  <span aria-hidden="true" className="text-[#D9B44A]">·</span>
+                  <span>Live 1-on-1 Classes</span>
+                  <span aria-hidden="true" className="text-[#D9B44A]">·</span>
+                  <span>Worldwide</span>
                 </div>
-              </ScrollReveal>
+              </div>
+
+              {/* Expressive Display Headline */}
+              <h1 className="font-serif-title font-bold text-[clamp(2.25rem,4.4vw,3.75rem)] leading-[1.1] tracking-[0.01em] text-[#FAF9F5] [text-wrap:balance]">
+                <span className="block">Learn the Quran.</span>
+                <span className="block text-[#E8C96D] mt-1">Understand Islam.</span>
+              </h1>
+
+              {/* Clear Value Proposition */}
+              <p className="text-sm sm:text-base lg:text-lg text-[#E2ECE7] leading-relaxed max-w-[58ch] mx-auto lg:mx-0">
+                Personalised 1-on-1 lessons in Tajweed, Nazra, Hifz, and Islamic Studies for children and adults — taught patiently by certified Huffaz and scholars across global time zones.
+              </p>
+
+              {/* Focused CTA Cluster */}
+              <div className="pt-1 space-y-3">
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center lg:justify-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('contact')}
+                    className="btn-tactile inline-flex items-center justify-center gap-2 px-7 py-3.5 min-h-[48px] text-sm font-bold text-[#03261C] bg-[#D9B44A] hover:bg-[#E6C667] active:bg-[#C9A23A] rounded-xl shadow-[0_12px_28px_-8px_rgba(217,180,74,0.45)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C96D] focus-visible:ring-offset-2 focus-visible:ring-offset-[#03261C] whitespace-nowrap shrink-0"
+                  >
+                    <span>Book a Free 3-Day Trial</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
+
+                  <a
+                    href="https://wa.me/923171503094?text=Assalamu%20Alaikum%2C%20I%20would%20like%20to%20inquire%20about%20online%20classes%20at%20Tuhfat%20Al-Ilm%20Academy."
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => trackEvent('whatsapp_click', { page: '/' })}
+                    className="btn-tactile inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] text-sm font-semibold text-[#FAF9F5] bg-white/10 hover:bg-white/16 border border-white/25 hover:border-[#D9B44A]/60 rounded-xl backdrop-blur-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#03261C] whitespace-nowrap shrink-0"
+                    aria-label="Contact Tuhfat Al-Ilm Academy on WhatsApp (opens in new tab)"
+                  >
+                    <MessageCircle className="w-4 h-4 text-[#6EE7B7]" aria-hidden="true" />
+                    <span>WhatsApp Admissions</span>
+                  </a>
+                </div>
+
+                <div className="flex items-center justify-center lg:justify-start">
+                  <button
+                    type="button"
+                    onClick={handleScrollToCourses}
+                    className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold text-[#E8C96D] hover:text-white transition-colors py-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" aria-hidden="true" />
+                    <span className="underline underline-offset-4">View 9 Courses &amp; Syllabus &rarr;</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Interactive Quick-Path Selector (Segmented Control — zero static pills) */}
+              <div className="pt-3 border-t border-white/12 max-w-xl mx-auto lg:mx-0 w-full">
+                <div
+                  role="tablist"
+                  aria-label="Choose a learning pathway"
+                  className="grid grid-cols-3 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-[#021A13]/75 border border-white/15 w-full sm:w-auto"
+                >
+                  {HERO_PATHWAYS.map((pathway) => {
+                    const isActive = pathway.id === heroPathwayId;
+                    return (
+                      <button
+                        key={pathway.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={isActive}
+                        onClick={() => setHeroPathwayId(pathway.id)}
+                        className={`px-2 sm:px-3.5 py-2 text-[11px] sm:text-xs font-semibold rounded-lg transition-colors cursor-pointer whitespace-nowrap shrink-0 min-h-[38px] text-center ${
+                          isActive
+                            ? 'bg-[#D9B44A] text-[#03261C] shadow-xs'
+                            : 'text-[#D1FAE5]/85 hover:text-white hover:bg-white/8'
+                        }`}
+                      >
+                        {pathway.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="mt-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-center sm:text-left">
+                  <p className="text-xs sm:text-[13px] text-[#E2ECE7]/90 leading-relaxed max-w-md mx-auto sm:mx-0">
+                    {activeHeroPathway.summary}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('course-detail', activeHeroPathway.targetCourse)}
+                    className="inline-flex items-center justify-center sm:justify-start gap-1 text-xs font-semibold text-[#E8C96D] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>{activeHeroPathway.ctaLabel}</span>
+                    <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
             </div>
 
-            {/* Right Hero Image Frame: 3D Perspective Stage with Multi-Layer Parallax Depth */}
-            <div className="lg:col-span-5 flex justify-center">
-              <ScrollReveal direction="fade-left" delay={160} className="w-full">
-                <Hero3DStage onExploreCourses={handleScrollToCourses} />
-              </ScrollReveal>
+            {/* Right Arched Editorial Portrait Frame */}
+            <div className="lg:col-span-5 flex items-stretch justify-center">
+              <Hero3DStage onExploreCourses={handleScrollToCourses} />
             </div>
           </div>
         </div>
+
+        {/* Full-Width 4-Column Highlight Strip Anchoring the Hero Base */}
+        <div className="relative border-t border-white/12 bg-[#021A13]/72 backdrop-blur-sm">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+            <dl className="grid grid-cols-2 lg:grid-cols-4">
+              <div className="py-4 sm:py-5 pr-4 lg:pr-6 border-b border-r lg:border-b-0 border-white/10">
+                <dt className="text-xs text-[#A7F3D0]/80 font-medium">Structured Curriculum</dt>
+                <dd className="mt-0.5 text-lg sm:text-xl font-bold text-[#FAF9F5] tabular-nums">9 Courses</dd>
+              </div>
+              <div className="py-4 sm:py-5 pl-4 lg:px-6 border-b lg:border-b-0 lg:border-r border-white/10">
+                <dt className="text-xs text-[#A7F3D0]/80 font-medium">Individual Focus</dt>
+                <dd className="mt-0.5 text-lg sm:text-xl font-bold text-[#FAF9F5] tabular-nums">1-on-1 Live</dd>
+              </div>
+              <div className="py-4 sm:py-5 pr-4 lg:px-6 border-r border-white/10">
+                <dt className="text-xs text-[#A7F3D0]/80 font-medium">Qualified Faculty</dt>
+                <dd className="mt-0.5 text-lg sm:text-xl font-bold text-[#FAF9F5]">Male &amp; Female</dd>
+              </div>
+              <div className="py-4 sm:py-5 pl-4 lg:pl-6">
+                <dt className="text-xs text-[#A7F3D0]/80 font-medium">Flexible Time Zones</dt>
+                <dd className="mt-0.5 text-lg sm:text-xl font-bold text-[#FAF9F5]">USA · UK · Gulf</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
       </section>
+      </div>
 
       {/* 2. LEARNING PATHWAYS: CONCRETE TEACHING OPTIONS FOR CHILDREN & ADULTS (Nielsen Norman Group Principle) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <ScrollReveal direction="fade-up">
           <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
-            <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-[#064E3B] tracking-wide">
               Tailored Instruction
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1.5 tracking-tight">
+            <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1.5 tracking-tight [text-wrap:balance]">
               Learning Options for Children &amp; Adults
             </h2>
             <p className="text-sm sm:text-base text-[#475569] mt-2">
@@ -391,10 +454,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           <ScrollReveal direction="fade-up">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
               <div>
-                <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
+                <span className="text-xs font-semibold text-[#064E3B] tracking-wide">
                   Authentic Curriculum
                 </span>
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1 tracking-tight">
+                <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1 tracking-tight [text-wrap:balance]">
                   Featured Quran &amp; Islamic Courses
                 </h2>
                 <p className="text-sm text-[#475569] mt-1 max-w-xl">
@@ -475,10 +538,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <ScrollReveal direction="fade-up">
           <div className="text-center max-w-2xl mx-auto mb-8 sm:mb-10">
-            <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
-              Interactive 4-Step Process
+            <span className="text-xs font-semibold text-[#064E3B] tracking-wide">
+              Guided 4-Step Process
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1.5 tracking-tight">
+            <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1.5 tracking-tight [text-wrap:balance]">
               How Online Classes Work
             </h2>
             <p className="text-sm sm:text-base text-[#475569] mt-2">
@@ -498,10 +561,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
           <ScrollReveal direction="fade-up">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
               <div>
-                <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
+                <span className="text-xs font-semibold text-[#064E3B] tracking-wide">
                   Verified Faculty
                 </span>
-                <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1 tracking-tight">
+                <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1 tracking-tight [text-wrap:balance]">
                   Qualified Teachers &amp; Scholars
                 </h2>
                 <p className="text-sm text-[#475569] mt-1 max-w-xl">
@@ -564,6 +627,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </div>
       </section>
 
+      {/* 5B. PLANS & TUITION (Simple, editable monthly 1-on-1 plans) */}
+      <PlansSection onNavigate={onNavigate} />
+
       {/* 6. ABOUT THE ACADEMY (Institutional Mission & Respectful Atmosphere) */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
@@ -585,10 +651,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
 
           <div className="lg:col-span-7 space-y-5">
             <ScrollReveal direction="fade-left" delay={50}>
-              <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
+              <span className="text-xs font-semibold text-[#064E3B] tracking-wide">
                 Institutional Mission
               </span>
-              <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight mt-1">
+              <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-[#0F172A] tracking-tight mt-1 [text-wrap:balance]">
                 Dedicated to Authentic Quranic Knowledge from Home
               </h2>
             </ScrollReveal>
@@ -625,10 +691,10 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
       <section className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <ScrollReveal direction="fade-up">
           <div className="text-center max-w-2xl mx-auto mb-8">
-            <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-[#064E3B] tracking-wide">
               Common Questions
             </span>
-            <h2 className="text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1.5 tracking-tight">
+            <h2 className="font-serif-title text-2xl sm:text-3xl font-bold text-[#0F172A] mt-1.5 tracking-tight [text-wrap:balance]">
               Frequently Asked Questions
             </h2>
             <p className="text-sm text-[#475569] mt-2">
@@ -688,56 +754,61 @@ export const HomePage: React.FC<HomePageProps> = ({ onNavigate }) => {
         </ScrollReveal>
       </section>
 
-      {/* 8. FINAL ENROLLMENT & CONTACT SECTION (Transparent Contact Coordinates) */}
+      {/* 8. FINAL ENROLLMENT & CONTACT SECTION (Matched to Hero Deep-Emerald & Antique Gold) */}
       <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pb-16">
         <ScrollReveal direction="zoom-in" duration={600}>
-          <div className="bg-[#064E3B] text-white rounded-3xl p-8 sm:p-12 text-center shadow-xl space-y-6">
-            <span className="text-xs uppercase tracking-wider text-[#A7F3D0] font-semibold">
-              Begin Your Studies
-            </span>
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white max-w-2xl mx-auto [text-wrap:balance]">
-              Ready to Begin Your Quran and Islamic Studies?
-            </h2>
-            <p className="text-sm sm:text-base text-[#D1FAE5] max-w-xl mx-auto leading-relaxed">
-              Connect with our admissions team to discuss your goals, select an appropriate course, and set your weekly class times.
-            </p>
+          <div className="relative overflow-hidden bg-[#03261C] border border-[#D9B44A]/35 text-[#FAF9F5] rounded-3xl p-8 sm:p-12 text-center shadow-xl space-y-6">
+            <div className="absolute inset-0 bg-islamic-pattern opacity-40 pointer-events-none" aria-hidden="true" />
+            <div className="absolute inset-0 bg-gradient-to-b from-[#021E16]/75 to-[#021A13]/90 pointer-events-none" aria-hidden="true" />
 
-            <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
-              <button
-                type="button"
-                onClick={() => onNavigate('contact')}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 min-h-[48px] text-sm font-bold text-[#064E3B] bg-white hover:bg-[#FAF9F5] rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-              >
-                <span>Book Free Trial Class</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-
-              <a
-                href="https://wa.me/923171503094?text=Assalamu%20Alaikum%2C%20I%20would%20like%20to%20enroll%20in%20Tuhfat%20Al-Ilm%20Academy."
-                target="_blank"
-                rel="noopener noreferrer"
-                onClick={() => trackEvent('whatsapp_click', { page: '/' })}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] text-sm font-semibold text-white bg-[#059669] hover:bg-[#047857] border border-[#34D399]/40 rounded-xl transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                aria-label="Direct WhatsApp inquiry with admissions (opens in new tab)"
-              >
-                <MessageCircle className="w-4 h-4" />
-                <span>WhatsApp Admissions</span>
-              </a>
-            </div>
-
-            {/* Direct Verified Contact Coordinates */}
-            <div className="pt-4 border-t border-[#047857]/60 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-[#A7F3D0]">
-              <span className="flex items-center gap-1.5">
-                <Phone className="w-3.5 h-3.5" />
-                <span>+92 309 6794698</span>
+            <div className="relative space-y-6">
+              <span className="text-xs tracking-wide text-[#E8C96D] font-semibold">
+                Begin Your Studies
               </span>
-              <span aria-hidden="true" className="text-[#047857]">·</span>
-              <span className="flex items-center gap-1.5">
-                <Mail className="w-3.5 h-3.5" />
-                <span>tuhfatalilmacademy@gmail.com</span>
-              </span>
-              <span aria-hidden="true" className="text-[#047857]">·</span>
-              <span>Online Classes Worldwide</span>
+              <h2 className="font-serif-title text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#FAF9F5] max-w-2xl mx-auto [text-wrap:balance]">
+                Ready to Begin Your Quran and Islamic Studies?
+              </h2>
+              <p className="text-sm sm:text-base text-[#E2ECE7] max-w-xl mx-auto leading-relaxed">
+                Start with a Free 3-Day Trial to meet your teacher, evaluate your current level, and choose weekly class times that fit your family.
+              </p>
+
+              <div className="flex flex-col sm:flex-row items-center justify-center gap-3.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => onNavigate('contact')}
+                  className="btn-tactile w-full sm:w-auto inline-flex items-center justify-center gap-2 px-7 py-3.5 min-h-[48px] text-sm font-bold text-[#03261C] bg-[#D9B44A] hover:bg-[#E6C667] rounded-xl shadow-xs transition-colors cursor-pointer whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C96D]"
+                >
+                  <span>Book a Free 3-Day Trial</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+
+                <a
+                  href="https://wa.me/923171503094?text=Assalamu%20Alaikum%2C%20I%20would%20like%20to%20book%20a%20Free%203-Day%20Trial%20at%20Tuhfat%20Al-Ilm%20Academy."
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => trackEvent('whatsapp_click', { page: '/' })}
+                  className="btn-tactile w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 min-h-[48px] text-sm font-semibold text-[#FAF9F5] bg-white/10 hover:bg-white/16 border border-white/25 hover:border-[#D9B44A]/60 rounded-xl transition-colors whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                  aria-label="Direct WhatsApp inquiry with admissions (opens in new tab)"
+                >
+                  <MessageCircle className="w-4 h-4 text-[#6EE7B7]" />
+                  <span>WhatsApp Admissions</span>
+                </a>
+              </div>
+
+              {/* Direct Verified Contact Coordinates */}
+              <div className="pt-4 border-t border-white/12 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-[#D1FAE5]/90">
+                <span className="flex items-center gap-1.5 tabular-nums">
+                  <Phone className="w-3.5 h-3.5 text-[#D9B44A]" />
+                  <span>+92 309 6794698</span>
+                </span>
+                <span aria-hidden="true" className="text-[#D9B44A]">·</span>
+                <span className="flex items-center gap-1.5">
+                  <Mail className="w-3.5 h-3.5 text-[#D9B44A]" />
+                  <span>tuhfatalilmacademy@gmail.com</span>
+                </span>
+                <span aria-hidden="true" className="text-[#D9B44A]">·</span>
+                <span>Online Classes Worldwide</span>
+              </div>
             </div>
           </div>
         </ScrollReveal>

@@ -223,13 +223,13 @@ export const CourseDetailPage: React.FC<CourseDetailPageProps> = ({ course, onNa
           <button
             type="button"
             onClick={() => onNavigate('courses')}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-[#064E3B] bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#A7F3D0] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold text-[#064E3B] bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#A7F3D0] transition-colors cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-4 h-4" />
-            <span>← Back to All Courses</span>
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>Back to All Courses</span>
           </button>
 
-          <span className="text-xs font-semibold text-[#059669] bg-[#ECFDF5] px-3.5 py-1.5 rounded-full border border-[#A7F3D0]/70">
+          <span className="text-xs sm:text-sm font-medium text-[#475569]">
             {course.category}
           </span>
         </div>
@@ -237,20 +237,23 @@ export const CourseDetailPage: React.FC<CourseDetailPageProps> = ({ course, onNa
 
       {/* 3. Hero Header Section */}
       <ScrollReveal direction="fade-up" delay={80}>
-        <section className="bg-gradient-to-br from-[#064E3B] to-[#022C22] text-white rounded-3xl p-7 sm:p-10 lg:p-12 shadow-xl relative overflow-hidden">
-          <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-white/5 blur-2xl pointer-events-none" />
+        <section className="relative overflow-hidden bg-[#03261C] border border-[#D9B44A]/35 text-[#FAF9F5] rounded-3xl p-7 sm:p-10 lg:p-12 shadow-xl">
+          <div className="absolute inset-0 bg-islamic-pattern opacity-40 pointer-events-none" aria-hidden="true" />
+          <div className="absolute inset-0 bg-gradient-to-br from-[#021E16]/80 via-[#03261C]/75 to-[#021A13]/92 pointer-events-none" aria-hidden="true" />
           <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
             <div className="lg:col-span-8 space-y-4">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-lg bg-white/10 text-emerald-200 text-xs font-semibold backdrop-blur-xs">
-                <IconComp className="w-4 h-4 text-[#D9B44A]" />
-                <span>International Online Curriculum</span>
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#E8C96D]">
+                <IconComp className="w-4 h-4 text-[#D9B44A]" aria-hidden="true" />
+                <span>{course.category}</span>
+                <span aria-hidden="true" className="text-[#D9B44A]/70">·</span>
+                <span>Free 3-Day Trial</span>
               </div>
 
-              <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-white">
+              <h1 className="font-serif-title text-2xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-[#FAF9F5] [text-wrap:balance]">
                 {course.name}
               </h1>
 
-              <p className="text-base sm:text-lg text-emerald-100 leading-relaxed max-w-3xl">
+              <p className="text-base sm:text-lg text-[#E2ECE7] leading-relaxed max-w-3xl">
                 {course.shortDesc}
               </p>
 
@@ -272,10 +275,10 @@ export const CourseDetailPage: React.FC<CourseDetailPageProps> = ({ course, onNa
             </div>
 
             {/* Right CTA Box */}
-            <div className="lg:col-span-4 bg-white/10 backdrop-blur-md rounded-2xl p-6 border border-white/20 text-center space-y-4">
-              <h2 className="text-base font-bold text-white">Ready to begin this course?</h2>
-              <p className="text-xs text-emerald-100">
-                Connect with our admissions team to set your schedule and start learning.
+            <div className="lg:col-span-4 bg-[#021A13]/75 backdrop-blur-md rounded-2xl p-6 border border-[#D9B44A]/30 text-center space-y-4">
+              <h2 className="text-base font-bold text-[#FAF9F5]">Ready to begin this course?</h2>
+              <p className="text-xs text-[#E2ECE7]/90">
+                Start with a Free 3-Day Trial and choose weekly times that fit your schedule.
               </p>
               <div className="space-y-2.5">
                 <button
@@ -284,18 +287,18 @@ export const CourseDetailPage: React.FC<CourseDetailPageProps> = ({ course, onNa
                     trackEvent('enroll_click', { course: course.slug });
                     onNavigate('contact', course.name);
                   }}
-                  className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold text-[#064E3B] bg-white hover:bg-[#FAF9F5] rounded-xl shadow transition-colors cursor-pointer"
+                  className="btn-tactile w-full inline-flex items-center justify-center gap-2 py-3 px-4 text-sm font-bold text-[#03261C] bg-[#D9B44A] hover:bg-[#E6C667] rounded-xl shadow transition-colors cursor-pointer"
                 >
-                  <span>Enroll in This Course</span>
+                  <span>Book a Free 3-Day Trial</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
                 <a
-                  href={`https://wa.me/923171503094?text=${encodeURIComponent(`Assalamu Alaikum, I am interested in enrolling in the "${course.name}" course at Tuhfat Al-Ilm Academy. Please provide me with schedule options.`)}`}
+                  href={`https://wa.me/923171503094?text=${encodeURIComponent(`Assalamu Alaikum, I am interested in a Free 3-Day Trial for the "${course.name}" course at Tuhfat Al-Ilm Academy.`)}`}
                   onClick={() => trackEvent('whatsapp_click', { course: course.slug })}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-white bg-[#059669] hover:bg-[#047857] rounded-xl transition-colors shadow-xs"
+                  className="btn-tactile w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 text-xs font-semibold text-[#FAF9F5] bg-white/10 hover:bg-white/16 border border-white/25 rounded-xl transition-colors"
                 >
-                  <MessageCircle className="w-4 h-4" />
+                  <MessageCircle className="w-4 h-4 text-[#6EE7B7]" />
                   <span>WhatsApp Us Directly</span>
                 </a>
               </div>
@@ -315,20 +318,19 @@ export const CourseDetailPage: React.FC<CourseDetailPageProps> = ({ course, onNa
             loading="eager"
             decoding="sync"
             fetchPriority="high"
+            referrerPolicy="no-referrer"
             className="w-full h-full object-cover object-center"
           />
-          <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
-          <div className="absolute bottom-4 left-4 sm:bottom-6 sm:left-6 flex flex-wrap items-center gap-2">
-            <span className="px-3.5 py-1 rounded-full text-xs font-bold text-[#064E3B] bg-white/95 backdrop-blur-xs border border-white/60 shadow-xs">
-              {course.category}
-            </span>
-            <span className="px-3.5 py-1 rounded-full text-xs font-semibold text-white bg-black/50 backdrop-blur-xs border border-white/20">
-              {course.duration || 'Flexible Schedule'}
-            </span>
+          <div className="absolute inset-0 bg-gradient-to-t from-[#021A13]/80 via-[#021A13]/15 to-transparent pointer-events-none" />
+          <div className="absolute bottom-4 left-4 sm:bottom-6 sm:left-6 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs sm:text-sm font-medium text-[#FAF9F5]">
+            <span className="text-[#E8C96D] font-semibold">{course.category}</span>
+            <span aria-hidden="true" className="text-white/50">·</span>
+            <span>{course.duration || 'Flexible Schedule'}</span>
             {course.level && (
-              <span className="px-3.5 py-1 rounded-full text-xs font-semibold text-white bg-black/50 backdrop-blur-xs border border-white/20">
-                {course.level}
-              </span>
+              <>
+                <span aria-hidden="true" className="text-white/50">·</span>
+                <span>{course.level}</span>
+              </>
             )}
           </div>
         </div>
@@ -503,31 +505,33 @@ export const CourseDetailPage: React.FC<CourseDetailPageProps> = ({ course, onNa
 
       {/* 9. ENROLLMENT & CONTACT CTA SECTION */}
       <ScrollReveal direction="zoom-in">
-        <section className="bg-[#064E3B] text-white rounded-3xl p-8 sm:p-12 shadow-xl space-y-8">
-          <div className="text-center max-w-3xl mx-auto space-y-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-emerald-300">
+        <section className="relative overflow-hidden bg-[#03261C] border border-[#D9B44A]/35 text-[#FAF9F5] rounded-3xl p-8 sm:p-12 shadow-xl space-y-8">
+          <div className="absolute inset-0 bg-islamic-pattern opacity-40 pointer-events-none" aria-hidden="true" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#021E16]/75 to-[#021A13]/92 pointer-events-none" aria-hidden="true" />
+          <div className="relative text-center max-w-3xl mx-auto space-y-3">
+            <span className="text-xs font-semibold tracking-wide text-[#E8C96D]">
               Admissions Open Worldwide
             </span>
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-white">
+            <h2 className="font-serif-title text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-[#FAF9F5] [text-wrap:balance]">
               Interested in learning {course.name}?
             </h2>
-            <p className="text-sm sm:text-base text-emerald-100 leading-relaxed">
-              Contact Tuhfat Al-Ilm Academy to discuss your learning goals, preferred class schedule, and arrange your initial lesson.
+            <p className="text-sm sm:text-base text-[#E2ECE7] leading-relaxed">
+              Contact Tuhfat Al-Ilm Academy to start your Free 3-Day Trial, discuss your goals, and set weekly class times.
             </p>
           </div>
 
           {/* 5 Prominent Contact Action Buttons */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-w-5xl mx-auto">
-            {/* Enroll Now */}
+          <div className="relative grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 max-w-5xl mx-auto">
+            {/* Free 3-Day Trial */}
             <button
               type="button"
               onClick={() => {
                 trackEvent('enroll_click', { course: course.slug });
                 onNavigate('contact', course.name);
               }}
-              className="inline-flex items-center justify-center gap-2 py-3 px-4 text-xs font-bold text-[#064E3B] bg-white hover:bg-[#FAF9F5] rounded-xl shadow transition-colors cursor-pointer"
+              className="btn-tactile inline-flex items-center justify-center gap-2 py-3 px-4 text-xs font-bold text-[#03261C] bg-[#D9B44A] hover:bg-[#E6C667] rounded-xl shadow transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span>Enroll Now</span>
+              <span>Free 3-Day Trial</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
 

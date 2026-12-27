@@ -46,7 +46,6 @@
     <!-- AI Agent & Autonomous Browsing Resource Discovery (ARD) -->
     <link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json" />
     <link rel="preload" href="/tuhfat-al-ilm-header.webp" as="image" type="image/webp" fetchpriority="high" />
-    <link rel="preload" href="/images/closed_quran_rehal.webp" as="image" type="image/webp" fetchpriority="high" />
 
     <!-- Early PWA Install Prompt Capture: Ensures Chrome beforeinstallprompt is never lost before React hydrates -->
     <script>
@@ -69,9 +68,6 @@
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:image" content="https://tuhfatalilm.online/og-image.png" />
-
-    <!-- Preload LCP Hero Image for Instant Rendering -->
-    <link rel="preload" as="image" href="/images/closed_quran_rehal.webp" type="image/webp" fetchpriority="high" />
 
     <!-- Google Fonts with non-render-blocking swap -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -142,26 +138,108 @@
           {
             "@type": "Course",
             "name": "Quran Reading / Nazra",
-            "description": "One-on-one Noorani Qaida and Quran recitation with Tajweed.",
-            "provider": { "@type": "Organization", "name": "Tuhfat-Al-Ilm Academy" },
-            "url": "https://tuhfatalilm.online/courses/nazra"
+            "description": "One-on-one Noorani Qaida and Quran recitation with proper Makharij and fluency.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/quran-reading"
           },
           {
             "@type": "Course",
             "name": "Hifz-ul-Quran",
-            "description": "Structured Quran memorization with daily Sabaq and revision.",
-            "provider": { "@type": "Organization", "name": "Tuhfat-Al-Ilm Academy" },
-            "url": "https://tuhfatalilm.online/courses/hifz"
+            "description": "Structured Quran memorization with daily Sabaq, Sabaqi, and Manzil revision.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/hifz-ul-quran"
           },
           {
             "@type": "Course",
-            "name": "Tajweed-ul-Quran",
-            "description": "Advanced phonetics, articulation points (Makharij), and recitation rules.",
-            "provider": { "@type": "Organization", "name": "Tuhfat-Al-Ilm Academy" },
+            "name": "Tajweed",
+            "description": "Practical phonetics, articulation points (Makharij), and classical recitation rules.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
             "url": "https://tuhfatalilm.online/courses/tajweed"
+          },
+          {
+            "@type": "Course",
+            "name": "Quran Translation",
+            "description": "Word-by-word Quranic translation, vocabulary, and contextual understanding.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/quran-translation"
+          },
+          {
+            "@type": "Course",
+            "name": "Islamic Studies",
+            "description": "Balanced curriculum covering Aqeedah, Fiqh, Seerah, and everyday Islamic ethics.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/islamic-studies"
+          },
+          {
+            "@type": "Course",
+            "name": "Basic Islamic Knowledge",
+            "description": "Step-by-step guidance on Wudu, Ghusl, five daily Salah, and essential obligations.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/basic-islamic-knowledge"
+          },
+          {
+            "@type": "Course",
+            "name": "Islah / Character Development",
+            "description": "Islamic manners (Adab), emotional discipline, gratitude, and personal refinement.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/islah-character-development"
+          },
+          {
+            "@type": "Course",
+            "name": "Dua and Sunnah",
+            "description": "Authentic daily supplications, morning and evening Adhkar, and Sunnah routines.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/dua-and-sunnah"
+          },
+          {
+            "@type": "Course",
+            "name": "Children's Islamic Education",
+            "description": "Gentle, age-appropriate Qaida, short Surahs, prophetic stories, and manners for kids.",
+            "provider": { "@type": "Organization", "name": "Tuhfat Al-Ilm Academy" },
+            "url": "https://tuhfatalilm.online/courses/childrens-islamic-education"
           }
         ]
       }
+    }
+    </script>
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "How does the Free 3-Day Trial work?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Every new student begins with a Free 3-Day Trial conducted 1-on-1 via Zoom or Google Meet with no credit card or commitment required."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Are female Quran teachers available for sisters and young children?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Certified female teachers are available for sisters, young girls, and young children upon request."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "What platform or equipment do we need for online classes?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Classes are held live via Zoom, Google Meet, or WhatsApp video on any phone, tablet, or laptop with a working microphone and stable internet."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "How much do monthly classes cost, and do you offer sibling discounts?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Monthly 1-on-1 plans start at $30/month for 2 classes per week, $45/month for 3 classes per week, and $65/month for 5 classes per week, with a 10% sibling discount."
+          }
+        }
+      ]
     }
     </script>
   </head>

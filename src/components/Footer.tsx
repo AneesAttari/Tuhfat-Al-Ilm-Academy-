@@ -66,16 +66,6 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li>
                 <button
                   type="button"
-                  onClick={() => onNavigate('explore-journey')}
-                  className="hover:text-[#FDE68A] transition-colors cursor-pointer flex items-center gap-1.5"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-[#D9B44A]" />
-                  <span>3D Learning Journey</span>
-                </button>
-              </li>
-              <li>
-                <button
-                  type="button"
                   onClick={() => onNavigate('teachers')}
                   className="hover:text-white transition-colors cursor-pointer"
                 >
@@ -118,13 +108,21 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                   Contact &amp; Enroll
                 </button>
               </li>
-              <li>
+              <li className="pt-1 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => onNavigate('login')}
                   className="hover:text-white transition-colors cursor-pointer"
                 >
-                  Sign In / Register
+                  Log in
+                </button>
+                <span aria-hidden="true" className="text-[#064E3B]">·</span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('register')}
+                  className="hover:text-white transition-colors cursor-pointer"
+                >
+                  Sign up
                 </button>
               </li>
             </ul>

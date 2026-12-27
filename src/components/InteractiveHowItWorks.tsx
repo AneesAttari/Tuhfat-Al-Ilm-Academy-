@@ -170,7 +170,7 @@ export const InteractiveHowItWorks: React.FC<InteractiveHowItWorksProps> = ({ on
                 Step 1: Contact Admissions
               </h3>
               <p className="text-sm sm:text-base text-[#475569] leading-relaxed">
-                Connect with our academic administration in seconds. Whether via WhatsApp or our free trial booking form, share your goals, preferred language, and time zone.
+                Connect with our academic administration in seconds. Whether via WhatsApp or our Free 3-Day Trial booking form, share your goals, preferred language, and time zone.
               </p>
 
               {/* Interactive Inquirer Filter */}
@@ -202,7 +202,7 @@ export const InteractiveHowItWorks: React.FC<InteractiveHowItWorksProps> = ({ on
               <ul className="space-y-2 text-xs sm:text-sm text-[#334155] pt-2">
                 <li className="flex items-center gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0" />
-                  <span>No payment or card required for 3-day free trial</span>
+                  <span>No payment or card required for your Free 3-Day Trial</span>
                 </li>
                 <li className="flex items-center gap-2.5">
                   <CheckCircle2 className="w-4 h-4 text-[#059669] shrink-0" />
@@ -220,7 +220,7 @@ export const InteractiveHowItWorks: React.FC<InteractiveHowItWorksProps> = ({ on
                   onClick={() => onNavigate('contact')}
                   className="btn-tactile inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-[#064E3B] text-white text-xs sm:text-sm font-bold shadow-md hover:bg-[#043D2E] cursor-pointer"
                 >
-                  <span>Book Free Trial Class</span>
+                  <span>Book Free 3-Day Trial</span>
                   <ArrowRight className="w-4 h-4" />
                 </button>
                 <a
@@ -242,15 +242,15 @@ export const InteractiveHowItWorks: React.FC<InteractiveHowItWorksProps> = ({ on
                   <MessageCircle className="w-4 h-4 text-[#059669]" />
                   Admissions Fast-Track
                 </span>
-                <span className="text-[11px] text-[#064E3B] bg-[#ECFDF5] px-2.5 py-0.5 rounded-full border border-[#A7F3D0] font-semibold">
-                  Coordinator Online
+                <span className="text-[11px] text-[#047857] font-medium">
+                  Admissions Preview
                 </span>
               </div>
 
               <div className="space-y-2.5 text-xs">
                 <div className="bg-white p-3.5 rounded-xl border border-[#E2E8F0] text-[#334155] shadow-xs">
                   <p className="font-semibold text-[#064E3B] text-[11px] mb-1">Academic Admissions:</p>
-                  "Assalamu Alaikum! Welcome to Tuhfat Al-Ilm Academy. We are ready to organize your 1-on-1 trial class. Which course or age group are you inquiring for?"
+                  "Assalamu Alaikum! Welcome to Tuhfat Al-Ilm Academy. We are ready to organize your Free 3-Day Trial. Which course or age group are you inquiring for?"
                 </div>
 
                 <div className="bg-[#ECFDF5] p-3.5 rounded-xl border border-[#A7F3D0] text-[#064E3B] ml-4 shadow-xs">
@@ -362,7 +362,7 @@ export const InteractiveHowItWorks: React.FC<InteractiveHowItWorksProps> = ({ on
                 <div className="flex justify-between py-1.5 border-b border-[#F1F5F9]">
                   <span className="text-[#64748B]">Recommended Course:</span>
                   <span className="font-bold text-[#064E3B]">
-                    {selectedLevel === 'beginner' ? 'Noorani Qaida' : selectedLevel === 'tajweed' ? 'Tajweed-ul-Quran' : 'Hifz-ul-Quran'}
+                    {selectedLevel === 'beginner' ? 'Noorani Qaida' : selectedLevel === 'tajweed' ? 'Tajweed' : 'Hifz-ul-Quran'}
                   </span>
                 </div>
                 <div className="flex justify-between py-1.5 border-b border-[#F1F5F9]">
@@ -633,9 +633,9 @@ export const InteractiveHowItWorks: React.FC<InteractiveHowItWorksProps> = ({ on
                 <button
                   type="button"
                   onClick={() => onNavigate('contact')}
-                  className="btn-tactile px-4 py-2 rounded-xl bg-[#D9B44A] text-[#064E3B] font-bold text-xs hover:bg-[#E2C365] cursor-pointer shadow-sm"
+                  className="btn-tactile px-4 py-2 rounded-xl bg-[#D9B44A] text-[#03261C] font-bold text-xs hover:bg-[#E6C667] cursor-pointer shadow-sm"
                 >
-                  Start Your Free Trial
+                  Start Free 3-Day Trial
                 </button>
               </div>
             </div>

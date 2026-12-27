@@ -6,8 +6,6 @@ import { HomePage } from './pages/HomePage';
 import { useAuth } from './lib/AuthContext';
 import { COURSES, getCourseBySlug } from './data/courses';
 import { trackPageView } from './utils/analytics';
-import { WelcomeScreen } from './components/WelcomeScreen';
-
 import { AboutPage } from './pages/AboutPage';
 import { CoursesPage } from './pages/CoursesPage';
 import { CourseDetailPage } from './pages/CourseDetailPage';
@@ -21,10 +19,9 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 
-// Keep heavy admin bundle and 3D engine code-split so normal visitors load fast
+// Keep heavy admin bundle code-split so normal visitors load fast
 const AdminLoginPage = React.lazy(() => import('./admin/AdminLoginPage').then(m => ({ default: m.AdminLoginPage })));
 const AdminDashboardPage = React.lazy(() => import('./admin/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
-const ExploreJourneyPage = React.lazy(() => import('./pages/ExploreJourneyPage').then(m => ({ default: m.ExploreJourneyPage })));
 
 interface RouteState {
   page: PageId;
@@ -50,6 +47,7 @@ const LEGACY_COURSE_SLUGS: Record<string, string> = {
   hifz: 'hifz-ul-quran',
   translation: 'quran-translation',
   'basic-knowledge': 'basic-islamic-knowledge',
+  'basic-islamic': 'basic-islamic-knowledge',
   islah: 'islah-character-development',
   'dua-sunnah': 'dua-and-sunnah',
   children: 'childrens-islamic-education',
@@ -65,12 +63,11 @@ const BASE_PAGE_TITLES: Record<PageId, string> = {
   'how-it-works': 'How Online Quran Classes Work | Tuhfat Al-Ilm Academy',
   resources: 'Free Islamic & Quran Learning Resources | Tuhfat Al-Ilm Academy',
   faq: 'Online Quran Classes FAQ | Tuhfat Al-Ilm Academy',
-  contact: 'Book Free Trial Class & Contact Admissions | Tuhfat Al-Ilm Academy',
+  contact: 'Book Free 3-Day Trial & Contact Admissions | Tuhfat Al-Ilm Academy',
   health: 'Tuhfat Al-Ilm Academy | System Health Status',
   'not-found': 'Page Not Found | Tuhfat Al-Ilm Academy',
   login: 'Student Sign In | Tuhfat Al-Ilm Academy',
   register: 'Create Student Account | Tuhfat Al-Ilm Academy',
-  'explore-journey': 'Explore Your Learning Journey in 3D | Tuhfat Al-Ilm Academy',
   'admin-login': 'Admin Portal | Tuhfat Al-Ilm Academy',
   'admin-dashboard': 'Admin Dashboard | Tuhfat Al-Ilm Academy'
 };
@@ -80,11 +77,10 @@ const PAGE_DESCRIPTIONS: Partial<Record<PageId, string>> = {
   about: 'Learn about Tuhfat Al-Ilm Academy, our qualified faculty, certified scholars, and structured online Quran teaching methodology.',
   courses: 'Explore our 9 online Quran and Islamic programs: Quran Reading / Nazra, Hifz-ul-Quran, Tajweed, Quran Translation, Islamic Studies, Basic Islamic Knowledge, Islah, Dua and Sunnah, and Children’s Islamic Education.',
   teachers: 'Meet our certified Huffaz, Qaris, and Islamic Scholars dedicated to structured 1-on-1 online teaching for children and adult learners.',
-  'how-it-works': 'Discover our simple enrollment process: free trial class, schedule selection, personalized 1-on-1 tutoring, and regular progress tracking.',
+  'how-it-works': 'Discover our simple enrollment process: Free 3-Day Trial, schedule selection, personalized 1-on-1 tutoring, and regular progress tracking.',
   resources: 'Free Islamic and Quranic learning materials, Qaida pronunciation rules, Tajweed summary sheets, and authentic daily Adhkar.',
-  faq: 'Frequently Asked Questions about class schedules, female instructors, child education, pricing, and 1-on-1 online Quran learning.',
-  contact: 'Book a Free Trial Class or contact Tuhfat Al-Ilm Academy admissions via WhatsApp +923171503094, phone, email, or online form.',
-  'explore-journey': 'Immerse yourself in our interactive 3D Islamic learning garden to discover Quran Nazra, Hifz, Tajweed, and Islamic studies programs.',
+  faq: 'Frequently Asked Questions about our Free 3-Day Trial, class schedules, female instructors, Zoom setup, monthly tuition, and 1-on-1 online Quran learning.',
+  contact: 'Book a Free 3-Day Trial or contact Tuhfat Al-Ilm Academy admissions via WhatsApp +923171503094, phone, email, or online form.',
   health: 'Live infrastructure health telemetry and database status for Tuhfat Al-Ilm Academy.',
   'not-found': 'The requested page could not be found. Explore our Quran and Islamic education programs at Tuhfat Al-Ilm Academy.'
 };
@@ -117,7 +113,8 @@ function parseRouteFromLocation(): RouteState {
       if (rawHash === 'login') return { page: 'login' };
       if (rawHash === 'register') return { page: 'register' };
       if (rawHash === 'explore-journey' || rawHash === 'explore-3d' || rawHash === 'journey' || rawHash === '3d') {
-        return { page: 'explore-journey' };
+        try { window.history.replaceState(null, '', '/courses'); } catch {}
+        return { page: 'courses' };
       }
       if (rawHash === 'admin-login') return { page: 'admin-login' };
       if (rawHash === 'admin' || rawHash === 'admin-dashboard') return { page: 'admin-dashboard' };
@@ -145,7 +142,8 @@ function parseRouteFromLocation(): RouteState {
   if (rawPath === '/login') return { page: 'login' };
   if (rawPath === '/register') return { page: 'register' };
   if (rawPath === '/explore-journey' || rawPath === '/explore-3d' || rawPath === '/journey' || rawPath === '/3d') {
-    return { page: 'explore-journey' };
+    try { window.history.replaceState(null, '', '/courses'); } catch {}
+    return { page: 'courses' };
   }
   if (rawPath === '/admin-login' || rawPath === '/admin/login') return { page: 'admin-login' };
   if (rawPath === '/admin' || rawPath === '/admin-dashboard') return { page: 'admin-dashboard' };
@@ -160,25 +158,6 @@ function parseRouteFromLocation(): RouteState {
 export default function App() {
   const { adminUser, currentUser, isAdmin, adminSignOut, userSignOut } = useAuth();
   const [route, setRoute] = useState<RouteState>(parseRouteFromLocation);
-  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    // Welcome splash is ONLY shown on root homepage ('/' or '') - never on subpages
-    const rawPath = window.location.pathname.toLowerCase().replace(/\/+$/, '') || '/';
-    if (rawPath !== '/') return false;
-    const ua = window.navigator.userAgent || '';
-    if (/lighthouse|chrome-lighthouse|googlebot|pagespeed/i.test(ua)) return false;
-    try {
-      if (sessionStorage.getItem('tuhfat_welcome_seen')) return false;
-    } catch {}
-    return true;
-  });
-
-  const handleWelcomeFinish = useCallback(() => {
-    setShowWelcome(false);
-    try {
-      sessionStorage.setItem('tuhfat_welcome_seen', '1');
-    } catch {}
-  }, []);
 
   // Sync route on popstate (browser back/forward button)
   useEffect(() => {
@@ -271,9 +250,7 @@ export default function App() {
       nextPath = `/${page}`;
     }
 
-    setShowWelcome(false);
     try {
-      sessionStorage.setItem('tuhfat_welcome_seen', '1');
       window.history.pushState(null, '', nextPath);
     } catch {}
 
@@ -366,12 +343,6 @@ export default function App() {
         return <LoginPage initialMode="login" onAuthSuccess={handleUserAuthSuccess} onNavigate={navigateTo} />;
       case 'register':
         return <LoginPage initialMode="register" onAuthSuccess={handleUserAuthSuccess} onNavigate={navigateTo} />;
-      case 'explore-journey':
-        return (
-          <React.Suspense fallback={renderSuspenseFallback()}>
-            <ExploreJourneyPage onNavigate={navigateTo} initialCourseSlug={route.courseSlug} />
-          </React.Suspense>
-        );
       case 'admin-login':
         return (
           <React.Suspense fallback={renderSuspenseFallback()}>
@@ -387,9 +358,6 @@ export default function App() {
   return (
     <ErrorBoundary>
       <div className="min-h-screen flex flex-col bg-[#FAF9F5] text-[#1E2320]">
-        {showWelcome && (
-          <WelcomeScreen onFinish={handleWelcomeFinish} />
-        )}
         <Header
           currentPage={route.page}
           currentUser={currentUser}

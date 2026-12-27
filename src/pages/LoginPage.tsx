@@ -432,22 +432,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   };
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-[#FAF9F5]">
-      <div className="w-full max-w-md space-y-8">
+    <div className="min-h-[85vh] flex items-center justify-center py-12 px-4 sm:px-6 lg:px-8 bg-[#FAF9F5] relative overflow-hidden">
+      <div className="absolute inset-x-0 top-0 h-56 bg-[#03261C] pointer-events-none" aria-hidden="true">
+        <div className="absolute inset-0 bg-islamic-pattern opacity-40" />
+        <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#FAF9F5] to-transparent" />
+      </div>
+      <div className="relative z-10 w-full max-w-md space-y-6">
         
         {/* Top Back Link */}
         <div className="flex items-center justify-between">
           <button
             type="button"
             onClick={() => onNavigate('home')}
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#064E3B] hover:text-[#043d2e] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FAF9F5] hover:text-[#E8C96D] transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Academy</span>
           </button>
           
-          <div className="flex items-center gap-1.5 text-xs text-[#6B7280]">
-            <ShieldCheck className="w-4 h-4 text-[#059669]" />
+          <div className="flex items-center gap-1.5 text-xs text-[#D1FAE5]/90">
+            <ShieldCheck className="w-4 h-4 text-[#E8C96D]" aria-hidden="true" />
             <span>Secure Student Portal</span>
           </div>
         </div>
@@ -456,7 +460,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         <div className="bg-white rounded-3xl p-7 sm:p-9 shadow-xl border border-[#E5E2D9] relative overflow-hidden">
           
           {/* Subtle Top Decorative Bar */}
-          <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-[#064E3B] via-[#059669] to-[#D9B44A]" />
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#03261C] via-[#D9B44A] to-[#03261C]" />
 
           {/* Header */}
           <div className="text-center space-y-2 mb-6">
@@ -588,7 +592,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   <div className="w-full border-t border-[#E5E2D9]" />
                 </div>
                 <div className="relative flex justify-center text-xs">
-                  <span className="bg-white px-3 text-[#9CA3AF] uppercase tracking-wider text-[10px] font-medium">
+                  <span className="bg-white px-3 text-[#64748B] text-[11px] font-medium">
                     Or continue with email
                   </span>
                 </div>

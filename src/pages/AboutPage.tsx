@@ -3,6 +3,7 @@ import { PageId } from '../types';
 import { ArrowRight, Compass, Heart, Users, BookOpen, CheckCircle2 } from 'lucide-react';
 import { ScrollReveal } from '../components/ScrollReveal';
 import { Card3D } from '../components/Card3D';
+import { InnerPageHero } from '../components/InnerPageHero';
 import mosqueImg from '../assets/images/peaceful_mosque_courtyard.webp';
 
 interface AboutPageProps {
@@ -11,21 +12,15 @@ interface AboutPageProps {
 
 export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
   return (
-    <div className="py-12 lg:py-20 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
-      {/* Page Header */}
-      <ScrollReveal direction="fade-up">
-        <div className="text-center max-w-3xl mx-auto">
-          <span className="text-xs font-semibold text-[#064E3B] uppercase tracking-wider">
-            Dedicated Online Academy
-          </span>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#0F172A] mt-2 tracking-tight">
-            About Tuhfat Al-Ilm Academy
-          </h1>
-          <p className="text-base sm:text-lg text-[#475569] mt-4 leading-relaxed">
-            Tuhfat Al-Ilm Academy is an online Islamic academy dedicated to providing structured Quran and Islamic education for students around the world from the comfort of their homes.
-          </p>
-        </div>
-      </ScrollReveal>
+    <div className="pb-16 lg:pb-24 space-y-16">
+      {/* Unified Deep-Emerald Page Header */}
+      <InnerPageHero
+        metaItems={['Online Quran Academy', 'Worldwide Families', '1-on-1 Guided Learning']}
+        title="About Tuhfat Al-Ilm Academy"
+        description="Dedicated to providing structured Quran and Islamic education for children and adults around the world from the comfort of home."
+      />
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
 
       {/* Hero Visual & Intro Card */}
       <ScrollReveal direction="fade-up" delay={80}>
@@ -173,33 +168,38 @@ export const AboutPage: React.FC<AboutPageProps> = ({ onNavigate }) => {
 
       {/* Call to Action Banner */}
       <ScrollReveal direction="zoom-in" delay={100}>
-        <div className="bg-[#FAF9F5] border border-[#E2E8F0] rounded-3xl p-8 text-center space-y-4">
-          <h3 className="text-xl sm:text-2xl font-bold text-[#0F172A]">
-            Join Tuhfat Al-Ilm Academy Today
-          </h3>
-          <p className="text-sm sm:text-base text-[#475569] max-w-xl mx-auto">
-            Take the first step toward learning the Holy Quran and essential Islamic knowledge with our dedicated instructors.
-          </p>
-          <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigate('courses')}
-              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#064E3B] bg-[#ECFDF5] hover:bg-[#D1FAE5] border border-[#A7F3D0] rounded-xl transition-colors cursor-pointer"
-            >
-              <span>Explore Our Courses</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('contact')}
-              className="inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-white bg-[#064E3B] hover:bg-[#043D2E] rounded-xl shadow transition-colors cursor-pointer"
-            >
-              <span>Contact &amp; Enroll</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
+        <div className="relative overflow-hidden bg-[#03261C] border border-[#D9B44A]/35 text-[#FAF9F5] rounded-3xl p-8 sm:p-12 text-center shadow-xl space-y-5">
+          <div className="absolute inset-0 bg-islamic-pattern opacity-40 pointer-events-none" aria-hidden="true" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#021E16]/75 to-[#021A13]/90 pointer-events-none" aria-hidden="true" />
+          <div className="relative space-y-4">
+            <h3 className="font-serif-title text-xl sm:text-3xl font-bold text-[#FAF9F5] [text-wrap:balance]">
+              Join Tuhfat Al-Ilm Academy Today
+            </h3>
+            <p className="text-sm sm:text-base text-[#E2ECE7] max-w-xl mx-auto leading-relaxed">
+              Begin with a Free 3-Day Trial and experience gentle, structured Quran and Islamic instruction with our dedicated faculty.
+            </p>
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('contact')}
+                className="btn-tactile inline-flex items-center gap-2 px-7 py-3 text-sm font-bold text-[#03261C] bg-[#D9B44A] hover:bg-[#E6C667] rounded-xl shadow transition-colors cursor-pointer"
+              >
+                <span>Book a Free 3-Day Trial</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('courses')}
+                className="btn-tactile inline-flex items-center gap-2 px-6 py-3 text-sm font-semibold text-[#FAF9F5] bg-white/10 hover:bg-white/16 border border-white/25 hover:border-[#D9B44A]/60 rounded-xl transition-colors cursor-pointer"
+              >
+                <span>Explore Our Courses</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
       </ScrollReveal>
+      </div>
     </div>
   );
 };
